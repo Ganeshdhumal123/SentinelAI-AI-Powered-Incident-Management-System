@@ -284,6 +284,53 @@
     </section>
   </main>
 
+  <!-- Professional Footer -->
+  <footer class="border-t border-slate-800/80 bg-slate-900/60 mt-16">
+    <div class="max-w-7xl mx-auto px-6 py-10 grid grid-cols-1 md:grid-cols-4 gap-8 text-xs">
+      <div class="md:col-span-2 space-y-2.5">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-white text-xs">S</div>
+          <span class="text-sm font-bold text-white">SentinelAI</span>
+        </div>
+        <p class="text-slate-400 max-w-md leading-relaxed">
+          AI-powered incident management platform for automated triage, RAG-backed safety procedure retrieval,
+          human-in-the-loop critical approvals, and end-to-end ticket lifecycle tracking.
+        </p>
+      </div>
+
+      <div class="space-y-2">
+        <div class="font-semibold text-slate-200 uppercase tracking-wider text-[11px]">Navigation</div>
+        <ul class="space-y-1.5 text-slate-400">
+          <li><button onclick="switchTab('home'); window.scrollTo({top:0, behavior:'smooth'})" class="hover:text-white transition">Home Overview</button></li>
+          <li><button onclick="switchTab('command'); window.scrollTo({top:0, behavior:'smooth'})" class="hover:text-white transition">Command Center</button></li>
+          <li><button onclick="switchTab('rag'); window.scrollTo({top:0, behavior:'smooth'})" class="hover:text-white transition">Safety SOPs (RAG)</button></li>
+          <li><a href="/docs" target="_blank" class="hover:text-white transition">Swagger API Docs ↗</a></li>
+        </ul>
+      </div>
+
+      <div class="space-y-2">
+        <div class="font-semibold text-slate-200 uppercase tracking-wider text-[11px]">Architecture</div>
+        <ul class="space-y-1.5 text-slate-400">
+          <li>Gemini LLM &amp; LangGraph</li>
+          <li>LangChain &amp; ChromaDB RAG</li>
+          <li>FastAPI &amp; MongoDB</li>
+          <li>
+            <a href="https://github.com/Ganeshdhumal123/SentinelAI-AI-Powered-Incident-Management-System" target="_blank"
+              class="text-indigo-400 hover:text-indigo-300 transition">
+              GitHub Repository ↗
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+    <div class="border-t border-slate-800/70">
+      <div class="max-w-7xl mx-auto px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500">
+        <span>&copy; 2026 SentinelAI. Built for intelligent incident response &amp; safety operations.</span>
+        <span>FastAPI &bull; LangGraph &bull; ChromaDB &bull; MongoDB</span>
+      </div>
+    </div>
+  </footer>
+
   <script>
     let activeTab = "home";
 
