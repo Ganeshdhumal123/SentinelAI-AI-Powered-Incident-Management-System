@@ -256,7 +256,7 @@
               <option value="resolved">Resolved</option>
               <option value="rejected">Rejected</option>
             </select>
-            <button onclick="loadIncidents()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">
+            <button id="refresh-btn" type="button" onclick="refreshQueue()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 transition">
               Refresh
             </button>
           </div>
@@ -345,6 +345,9 @@
             : "nav-btn px-4 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition";
         }
       });
+      if (tab === "home" || tab === "command") {
+        loadIncidents();
+      }
     }
 
     function fillSample(type) {
@@ -390,16 +393,39 @@
     };
 
     async function loadHealth() {
-      const res = await fetch("/api/health");
+      const res = await fetch("/api/health", { cache: "no-store" });
       const data = await res.json();
       document.getElementById("health-badge").innerHTML =
         `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>DB: ${data.database_backend} &bull; LLM: ${data.llm_mode}</span>`;
     }
 
+    async function refreshQueue() {
+      const btn = document.getElementById("refresh-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Refreshing...";
+      }
+      try {
+        await Promise.all([loadHealth(), loadIncidents()]);
+        if (btn) {
+          btn.textContent = "Refreshed ✓";
+          setTimeout(() => {
+            btn.textContent = "Refresh";
+            btn.disabled = false;
+          }, 1000);
+        }
+      } catch (err) {
+        if (btn) {
+          btn.textContent = "Refresh";
+          btn.disabled = false;
+        }
+      }
+    }
+
     async function loadIncidents() {
       const filter = document.getElementById("status-filter")?.value || "";
       const url = filter ? `/api/incidents?status=${encodeURIComponent(filter)}` : "/api/incidents";
-      const res = await fetch(url);
+      const res = await fetch(url, { cache: "no-store" });
       const incidents = await res.json();
 
       // Update Home KPI stats from unfiltered list when no filter is active
