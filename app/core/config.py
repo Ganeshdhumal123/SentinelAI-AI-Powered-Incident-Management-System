@@ -1,0 +1,42 @@
+"""Application configuration loaded from environment variables."""
+
+from functools import lru_cache
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Central settings for SentinelAI."""
+
+    app_name: str = "SentinelAI"
+    app_env: str = "development"
+    debug: bool = True
+    host: str = "0.0.0.0"
+    port: int = 8000
+
+    # Google Gemini LLM & Embeddings
+    google_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_embedding_model: str = "models/text-embedding-004"
+
+    # MongoDB
+    mongodb_uri: str = "mongodb://localhost:27017"
+    mongodb_db_name: str = "sentinelai"
+    use_in_memory_db: bool = False
+
+    # ChromaDB & RAG
+    chroma_persist_dir: str = "./chroma_db"
+    chroma_collection_name: str = "safety_procedures"
+    safety_docs_dir: str = "./data/safety_docs"
+    rag_top_k: int = 4
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached application settings."""
+    return Settings()

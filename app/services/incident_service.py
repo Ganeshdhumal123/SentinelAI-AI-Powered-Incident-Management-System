@@ -1,0 +1,225 @@
+"""Service layer orchestrating IncidentRepository, SafetyRAGPipeline, and IncidentAgent."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+
+from app.agent.incident_agent import IncidentAgent
+from app.db.repository import IncidentRepository
+from app.models.schemas import (
+    AIAnalysisResult,
+    ApprovalActionRequest,
+    ApprovalDecision,
+    ApprovalState,
+    AuditLogEntry,
+    IncidentCreate,
+    IncidentRecord,
+    IncidentStatus,
+    IncidentStatusUpdate,
+    RAGQueryResponse,
+    SeverityLevel,
+    TicketRecord,
+)
+from app.rag.pipeline import SafetyRAGPipeline
+
+
+class IncidentService:
+    """Coordinates incident lifecycle, AI triage, RAG retrieval, and HITL approvals."""
+
+    def __init__(
+        self,
+        repository: IncidentRepository,
+        rag_pipeline: SafetyRAGPipeline,
+        agent: IncidentAgent,
+    ) -> None:
+        self.repo = repository
+        self.rag = rag_pipeline
+        self.agent = agent
+
+    async def submit_incident(self, payload: IncidentCreate) -> IncidentRecord:
+        incident_id = f"INC-{uuid.uuid4().hex[:8].upper()}"
+        record = IncidentRecord(
+            incident_id=incident_id,
+            title=payload.title,
+            description=payload.description,
+            reporter=payload.reporter,
+            location=payload.location or "Unspecified",
+            affected_system=payload.affected_system,
+            metadata=payload.metadata,
+            status=IncidentStatus.ANALYZING,
+            audit_log=[
+                AuditLogEntry(
+                    actor=payload.reporter,
+                    action="incident_submitted",
+                    details=f"Incident '{payload.title}' submitted for AI triage.",
+                )
+            ],
+        )
+        await self.repo.create_incident(record)
+
+        agent_result = self.agent.run_initial_analysis(
+            {
+                "incident_id": incident_id,
+                "title": payload.title,
+                "description": payload.description,
+                "location": record.location,
+                "affected_system": payload.affected_system,
+            }
+        )
+
+        analysis = AIAnalysisResult.model_validate(agent_result["analysis"])
+        record.analysis = analysis
+        record.audit_log.append(
+            AuditLogEntry(
+                actor="SentinelAI-Agent",
+                action="ai_analysis_completed",
+                details=(
+                    f"Classified as {analysis.category.value} "
+                    f"(severity={analysis.severity.value}, confidence={analysis.confidence:.2f})."
+                ),
+            )
+        )
+
+        if analysis.requires_human_approval:
+            record.status = IncidentStatus.AWAITING_APPROVAL
+            record.approval = ApprovalState(
+                required=True,
+                status=ApprovalDecision.PENDING,
+                proposed_action=analysis.critical_action_proposed,
+            )
+            record.audit_log.append(
+                AuditLogEntry(
+                    actor="SentinelAI-Agent",
+                    action="human_approval_requested",
+                    details=f"Paused for human approval: {analysis.critical_action_proposed}",
+                )
+            )
+        else:
+            ticket = TicketRecord.model_validate(agent_result["ticket"])
+            record.ticket = ticket
+            record.status = IncidentStatus.TICKET_CREATED
+            await self.repo.create_ticket(ticket)
+            record.audit_log.append(
+                AuditLogEntry(
+                    actor="SentinelAI-Agent",
+                    action="ticket_created",
+                    details=f"Created ticket {ticket.ticket_id} assigned to {ticket.assigned_team}.",
+                )
+            )
+
+        return await self.repo.save_incident(record)
+
+    async def process_approval(
+        self, incident_id: str, payload: ApprovalActionRequest
+    ) -> Optional[IncidentRecord]:
+        record = await self.repo.get_incident(incident_id)
+        if record is None:
+            return None
+
+        if record.status != IncidentStatus.AWAITING_APPROVAL:
+            raise ValueError(
+                f"Incident {incident_id} is in status '{record.status.value}', not awaiting approval."
+            )
+        if payload.decision not in {ApprovalDecision.APPROVED, ApprovalDecision.REJECTED}:
+            raise ValueError("Decision must be 'approved' or 'rejected'.")
+
+        ticket_data: Optional[dict] = None
+        try:
+            resumed = self.agent.resume_after_approval(
+                incident_id=incident_id,
+                decision=payload.decision,
+                reviewer=payload.reviewer,
+                comment=payload.comment,
+            )
+            ticket_data = resumed.get("ticket")
+        except Exception:
+            # Resilient fallback if LangGraph in-memory checkpoint was cleared on restart
+            if payload.decision == ApprovalDecision.APPROVED and record.analysis:
+                priority_map = {
+                    SeverityLevel.CRITICAL: "P1 - Critical",
+                    SeverityLevel.HIGH: "P2 - High",
+                    SeverityLevel.MEDIUM: "P3 - Medium",
+                    SeverityLevel.LOW: "P4 - Low",
+                }
+                ticket_data = TicketRecord(
+                    ticket_id=f"TKT-{uuid.uuid4().hex[:8].upper()}",
+                    incident_id=incident_id,
+                    title=f"[{record.analysis.severity.value.upper()}] {record.title}",
+                    priority=priority_map[record.analysis.severity],
+                    assigned_team=record.analysis.assigned_team,
+                    status="open",
+                    recommended_actions=record.analysis.recommended_actions,
+                ).model_dump(mode="python")
+
+        record.approval = ApprovalState(
+            required=True,
+            status=payload.decision,
+            proposed_action=record.approval.proposed_action,
+            reviewer=payload.reviewer,
+            comment=payload.comment,
+            reviewed_at=datetime.now(timezone.utc),
+        )
+
+        if payload.decision == ApprovalDecision.APPROVED and ticket_data:
+            ticket = TicketRecord.model_validate(ticket_data)
+            record.ticket = ticket
+            record.status = IncidentStatus.TICKET_CREATED
+            await self.repo.create_ticket(ticket)
+            record.audit_log.append(
+                AuditLogEntry(
+                    actor=payload.reviewer,
+                    action="critical_action_approved",
+                    details=(
+                        f"Approved critical action. Ticket {ticket.ticket_id} created "
+                        f"and assigned to {ticket.assigned_team}."
+                    ),
+                )
+            )
+        else:
+            record.status = IncidentStatus.REJECTED
+            record.audit_log.append(
+                AuditLogEntry(
+                    actor=payload.reviewer,
+                    action="critical_action_rejected",
+                    details=payload.comment or "Critical action rejected by reviewer.",
+                )
+            )
+
+        return await self.repo.save_incident(record)
+
+    async def update_status(
+        self, incident_id: str, payload: IncidentStatusUpdate
+    ) -> Optional[IncidentRecord]:
+        record = await self.repo.get_incident(incident_id)
+        if record is None:
+            return None
+
+        old_status = record.status.value
+        record.status = payload.status
+        if record.ticket and payload.status in {
+            IncidentStatus.RESOLVED,
+            IncidentStatus.CLOSED,
+        }:
+            record.ticket.status = payload.status.value
+            await self.repo.create_ticket(record.ticket)
+
+        record.audit_log.append(
+            AuditLogEntry(
+                actor=payload.updated_by,
+                action="status_updated",
+                details=f"Status changed from '{old_status}' to '{payload.status.value}'. "
+                + (payload.notes or ""),
+            )
+        )
+        return await self.repo.save_incident(record)
+
+    async def query_rag(self, query: str, top_k: int = 4) -> RAGQueryResponse:
+        procedures = self.rag.retrieve(query, top_k=top_k)
+        guidance = self.rag.synthesize_guidance(query, procedures)
+        return RAGQueryResponse(
+            query=query,
+            procedures=procedures,
+            synthesized_guidance=guidance,
+        )

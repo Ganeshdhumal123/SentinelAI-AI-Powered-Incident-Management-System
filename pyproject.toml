@@ -1,0 +1,11 @@
+[project]
+name = "sentinelai"
+version = "1.0.0"
+description = "SentinelAI - AI-Powered Incident Management System with Gemini, LangGraph, RAG (LangChain + ChromaDB), FastAPI, and MongoDB"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+pythonpath = ["."]
