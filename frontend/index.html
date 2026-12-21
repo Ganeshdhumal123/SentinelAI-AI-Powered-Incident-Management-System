@@ -3,132 +3,335 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SentinelAI — Incident Command Center</title>
+  <title>SentinelAI — AI-Powered Incident Management Platform</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
-    <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white">S</div>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased selection:bg-indigo-500/30">
+  <!-- Top Navigation -->
+  <header class="border-b border-slate-800/80 bg-slate-900/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 cursor-pointer" onclick="switchTab('home')">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-white shadow-lg shadow-indigo-500/20">
+          S
+        </div>
         <div>
-          <h1 class="text-lg font-semibold tracking-tight">SentinelAI</h1>
-          <p class="text-xs text-slate-400">AI-Powered Incident Management &bull; LangGraph + Gemini + ChromaDB RAG</p>
+          <div class="text-base font-bold tracking-tight text-white leading-none">SentinelAI</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Incident Intelligence &amp; Response</div>
         </div>
       </div>
-      <div id="health-badge" class="text-xs px-3 py-1.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-        Checking system...
+
+      <nav class="hidden md:flex items-center gap-1 bg-slate-950/70 border border-slate-800 rounded-xl p-1">
+        <button id="nav-home" onclick="switchTab('home')"
+          class="nav-btn px-4 py-1.5 rounded-lg text-xs font-medium transition">
+          Home
+        </button>
+        <button id="nav-command" onclick="switchTab('command')"
+          class="nav-btn px-4 py-1.5 rounded-lg text-xs font-medium transition">
+          Command Center
+        </button>
+        <button id="nav-rag" onclick="switchTab('rag')"
+          class="nav-btn px-4 py-1.5 rounded-lg text-xs font-medium transition">
+          Safety SOPs (RAG)
+        </button>
+        <a href="/docs" target="_blank"
+          class="px-4 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+          API Docs ↗
+        </a>
+      </nav>
+
+      <div class="flex items-center gap-3">
+        <div id="health-badge" class="hidden sm:flex items-center gap-2 text-[11px] px-3 py-1.5 rounded-full bg-slate-950 border border-slate-800 text-slate-300">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span>Connecting...</span>
+        </div>
+        <button onclick="switchTab('command')"
+          class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition shadow-md shadow-indigo-600/20">
+          + Report Incident
+        </button>
       </div>
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-6 py-8 space-y-8">
-    <!-- Home Overview: What SentinelAI Is Used For -->
-    <section class="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/50 border border-slate-800 rounded-xl p-6 shadow-lg">
-      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5">
-        <div>
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-indigo-400">About This Platform</span>
-          <h2 class="text-xl font-bold mt-1">What SentinelAI Is Used For</h2>
-          <p class="text-sm text-slate-300 mt-1 max-w-3xl">
-            SentinelAI is an AI-powered incident management platform that helps organizations submit, analyze, and resolve
-            cybersecurity, infrastructure, compliance, and workplace safety incidents faster—combining automated AI triage
-            with verified safety procedures and human approval for high-risk actions.
+  <main class="max-w-7xl mx-auto px-6 py-8">
+    <!-- ==================== TAB 1: PROFESSIONAL HOME PAGE ==================== -->
+    <section id="tab-home" class="space-y-12">
+      <!-- Hero Banner -->
+      <div class="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/60 p-8 md:p-12 shadow-2xl">
+        <div class="max-w-3xl space-y-5">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-xs font-medium">
+            <span>Gemini LLM</span>
+            <span class="text-slate-600">&bull;</span>
+            <span>LangGraph HITL</span>
+            <span class="text-slate-600">&bull;</span>
+            <span>ChromaDB RAG</span>
+            <span class="text-slate-600">&bull;</span>
+            <span>FastAPI + MongoDB</span>
+          </div>
+
+          <h1 class="text-3xl md:text-5xl font-bold tracking-tight text-white leading-tight">
+            Autonomous Incident Triage with <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-cyan-300">Human-in-the-Loop</span> Control.
+          </h1>
+
+          <p class="text-slate-300 text-sm md:text-base leading-relaxed">
+            SentinelAI transforms raw incident reports into classified, severity-assessed tickets backed by your organization's
+            safety SOPs. Low-risk issues are ticketed automatically; critical actions pause for human authorization before execution.
           </p>
+
+          <div class="flex flex-wrap items-center gap-3 pt-2">
+            <button onclick="switchTab('command')"
+              class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition shadow-lg shadow-indigo-600/25">
+              Open Command Center
+            </button>
+            <button onclick="switchTab('rag')"
+              class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-medium transition">
+              Search Safety SOPs
+            </button>
+            <a href="/docs" target="_blank"
+              class="px-5 py-2.5 rounded-xl bg-slate-950/70 hover:bg-slate-900 border border-slate-800 text-slate-300 text-sm font-medium transition">
+              Explore REST API
+            </a>
+          </div>
         </div>
-        <a href="/docs" target="_blank"
-          class="shrink-0 self-start md:self-center text-xs px-3.5 py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 transition">
-          Open API Docs (/docs)
-        </a>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-4">
-          <div class="text-xs font-semibold text-indigo-300 mb-1">1. AI Triage &amp; Classification</div>
-          <p class="text-xs text-slate-400">Gemini LLM &amp; LangGraph classify incident type, assess severity (Low–Critical), and route to the right team.</p>
+
+      <!-- Live Platform Metrics -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-5">
+          <div class="text-xs text-slate-400">Total Incidents</div>
+          <div id="stat-total" class="text-2xl font-bold text-white mt-1">0</div>
+          <div class="text-[11px] text-slate-500 mt-1">Tracked in repository</div>
         </div>
-        <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-4">
-          <div class="text-xs font-semibold text-emerald-300 mb-1">2. Safety SOP RAG Search</div>
-          <p class="text-xs text-slate-400">LangChain &amp; ChromaDB retrieve relevant response playbooks from company safety documents in real time.</p>
+        <div class="bg-slate-900/80 border border-amber-500/30 rounded-xl p-5">
+          <div class="text-xs text-amber-300">Awaiting Human Approval</div>
+          <div id="stat-approval" class="text-2xl font-bold text-amber-400 mt-1">0</div>
+          <div class="text-[11px] text-slate-500 mt-1">High / Critical HITL gate</div>
         </div>
-        <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-4">
-          <div class="text-xs font-semibold text-amber-300 mb-1">3. Human Approval Gate</div>
-          <p class="text-xs text-slate-400">High and Critical actions pause automatically for human review before containment or escalation proceeds.</p>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-5">
+          <div class="text-xs text-emerald-300">Tickets Created</div>
+          <div id="stat-tickets" class="text-2xl font-bold text-emerald-400 mt-1">0</div>
+          <div class="text-[11px] text-slate-500 mt-1">Automated &amp; approved</div>
         </div>
-        <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-4">
-          <div class="text-xs font-semibold text-sky-300 mb-1">4. Ticketing &amp; Audit Trail</div>
-          <p class="text-xs text-slate-400">FastAPI &amp; MongoDB create prioritized tickets and record every action in an immutable lifecycle audit log.</p>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-5">
+          <div class="text-xs text-indigo-300">Safety SOP Playbooks</div>
+          <div class="text-2xl font-bold text-indigo-400 mt-1">5</div>
+          <div class="text-[11px] text-slate-500 mt-1">Indexed in ChromaDB</div>
+        </div>
+      </div>
+
+      <!-- How It Works Pipeline -->
+      <div class="space-y-4">
+        <div>
+          <h2 class="text-lg font-semibold text-white">How SentinelAI Works</h2>
+          <p class="text-xs text-slate-400 mt-0.5">End-to-end automated workflow from incident submission to verified resolution.</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-2">
+            <div class="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center text-xs font-bold">01</div>
+            <h3 class="text-sm font-semibold text-white">Incident Intake</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">Users or monitoring tools submit incident details via the dashboard or FastAPI REST endpoint.</p>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-2">
+            <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center text-xs font-bold">02</div>
+            <h3 class="text-sm font-semibold text-white">RAG SOP Retrieval</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">LangChain &amp; ChromaDB retrieve relevant response procedures from cybersecurity, hazmat, fire, and SRE playbooks.</p>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-2">
+            <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center text-xs font-bold">03</div>
+            <h3 class="text-sm font-semibold text-white">AI Triage &amp; HITL Gate</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">Gemini + LangGraph classify severity. High &amp; Critical actions pause at an interrupt gate for human approval.</p>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-2">
+            <div class="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 flex items-center justify-center text-xs font-bold">04</div>
+            <h3 class="text-sm font-semibold text-white">Ticketing &amp; Audit</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">Generates prioritized tickets, assigns teams, and tracks status transitions in MongoDB with an audit log.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Use Cases -->
+      <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 md:p-8">
+        <h2 class="text-lg font-semibold text-white mb-4">Supported Incident Domains</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+          <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+            <div class="font-semibold text-rose-300 mb-1">Cybersecurity &amp; Data Breaches</div>
+            <p class="text-slate-400">Ransomware containment, credential revocation, lateral movement, and SOC escalation.</p>
+          </div>
+          <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+            <div class="font-semibold text-amber-300 mb-1">Facility Fire &amp; Workplace Safety</div>
+            <p class="text-slate-400">Smoke/fire alarms, electrical arc hazards, zone evacuation, and EHS compliance.</p>
+          </div>
+          <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+            <div class="font-semibold text-emerald-300 mb-1">Chemical &amp; Hazmat Spills</div>
+            <p class="text-slate-400">PPE guidance, drain containment, HVAC isolation, and EPA/OSHA notification gates.</p>
+          </div>
+          <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+            <div class="font-semibold text-sky-300 mb-1">Cloud &amp; Infrastructure Outages</div>
+            <p class="text-slate-400">Production downtime, database failover, DDoS mitigation, and SRE incident command.</p>
+          </div>
+          <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+            <div class="font-semibold text-violet-300 mb-1">Compliance &amp; Privacy (GDPR/HIPAA)</div>
+            <p class="text-slate-400">PII/PHI exposure containment, legal hold preservation, and DPO breach sign-off.</p>
+          </div>
+          <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-col justify-between">
+            <div>
+              <div class="font-semibold text-indigo-300 mb-1">Ready to Test?</div>
+              <p class="text-slate-400">Try a 1-click sample incident in the Command Center.</p>
+            </div>
+            <button onclick="switchTab('command')" class="mt-3 text-left text-indigo-400 hover:text-indigo-300 font-semibold">
+              Launch Command Center &rarr;
+            </button>
+          </div>
         </div>
       </div>
     </section>
 
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
-    <!-- Left Column: Submit Incident & RAG Query -->
-    <section class="lg:col-span-5 space-y-6">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg">
-        <h2 class="text-base font-semibold mb-4">Submit New Incident</h2>
-        <form id="incident-form" class="space-y-4">
-          <div>
-            <label class="block text-xs text-slate-400 mb-1">Incident Title</label>
-            <input id="title" required placeholder="e.g., Ransomware alert on prod-db-01"
-              class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
+    <!-- ==================== TAB 2: COMMAND CENTER ==================== -->
+    <section id="tab-command" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div class="lg:col-span-5 space-y-6">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-semibold">Submit New Incident</h2>
+            <span class="text-[11px] text-slate-400">AI + RAG Triage</span>
           </div>
-          <div class="grid grid-cols-2 gap-3">
+
+          <!-- 1-Click Sample Fillers -->
+          <div class="flex flex-wrap gap-1.5 mb-4">
+            <span class="text-[11px] text-slate-400 self-center mr-1">Samples:</span>
+            <button type="button" onclick="fillSample('critical')" class="text-[11px] px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30">
+              Critical Ransomware
+            </button>
+            <button type="button" onclick="fillSample('high')" class="text-[11px] px-2.5 py-1 rounded-md bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 border border-orange-500/30">
+              Chemical Spill
+            </button>
+            <button type="button" onclick="fillSample('medium')" class="text-[11px] px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              Minor Phishing
+            </button>
+          </div>
+
+          <form id="incident-form" class="space-y-4">
             <div>
-              <label class="block text-xs text-slate-400 mb-1">Reporter</label>
-              <input id="reporter" required placeholder="e.g., Alice Chen"
+              <label class="block text-xs text-slate-400 mb-1">Incident Title</label>
+              <input id="title" required placeholder="e.g., Ransomware alert on prod-db-01"
+                class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Reporter</label>
+                <input id="reporter" required placeholder="e.g., Alice Chen"
+                  class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Location / Region</label>
+                <input id="location" placeholder="e.g., US-East / Lab 4"
+                  class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Affected System (optional)</label>
+              <input id="affected_system" placeholder="e.g., auth-service / prod-db-01"
                 class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
             </div>
             <div>
-              <label class="block text-xs text-slate-400 mb-1">Location / Region</label>
-              <input id="location" placeholder="e.g., US-East / Building B"
-                class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
+              <label class="block text-xs text-slate-400 mb-1">Description</label>
+              <textarea id="description" rows="4" required placeholder="Describe symptoms, impact, and observed anomalies..."
+                class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"></textarea>
             </div>
-          </div>
-          <div>
-            <label class="block text-xs text-slate-400 mb-1">Affected System (optional)</label>
-            <input id="affected_system" placeholder="e.g., auth-service / Lab 4"
-              class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
-          </div>
-          <div>
-            <label class="block text-xs text-slate-400 mb-1">Description</label>
-            <textarea id="description" rows="4" required placeholder="Describe symptoms, impact, and observed anomalies..."
-              class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"></textarea>
-          </div>
-          <button type="submit"
-            class="w-full bg-indigo-600 hover:bg-indigo-500 transition text-white font-medium text-sm py-2.5 rounded-lg">
-            Analyze &amp; Submit Incident
-          </button>
-        </form>
+            <button type="submit"
+              class="w-full bg-indigo-600 hover:bg-indigo-500 transition text-white font-semibold text-sm py-2.5 rounded-lg shadow-md shadow-indigo-600/20">
+              Analyze &amp; Submit Incident
+            </button>
+          </form>
+        </div>
       </div>
 
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg">
-        <h2 class="text-base font-semibold mb-3">Safety SOP RAG Search</h2>
-        <form id="rag-form" class="flex gap-2 mb-4">
-          <input id="rag-query" required placeholder="Ask safety procedures (e.g., chemical spill PPE)"
-            class="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
-          <button type="submit" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-4 py-2 rounded-lg text-sm">
-            Search
+      <div class="lg:col-span-7 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-semibold">Live Incident Queue</h2>
+          <div class="flex items-center gap-2">
+            <select id="status-filter" onchange="loadIncidents()"
+              class="text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-300">
+              <option value="">All Statuses</option>
+              <option value="awaiting_approval">Awaiting Approval</option>
+              <option value="ticket_created">Ticket Created</option>
+              <option value="resolved">Resolved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+            <button onclick="loadIncidents()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">
+              Refresh
+            </button>
+          </div>
+        </div>
+        <div id="incidents-list" class="space-y-4"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SAFETY SOP RAG ==================== -->
+    <section id="tab-rag" class="hidden max-w-4xl mx-auto space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg">
+        <h2 class="text-lg font-semibold mb-1">Safety Procedures Knowledge Base (ChromaDB RAG)</h2>
+        <p class="text-xs text-slate-400 mb-4">Query indexed Standard Operating Procedures across cybersecurity, fire safety, hazmat, infrastructure, and compliance.</p>
+        <form id="rag-form" class="flex gap-2 mb-5">
+          <input id="rag-query" required placeholder="Ask a safety or response question (e.g., What PPE is needed for a chemical spill?)"
+            class="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+          <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 rounded-xl text-sm font-semibold text-white">
+            Search SOPs
           </button>
         </form>
-        <div id="rag-results" class="text-xs text-slate-300 space-y-2 max-h-64 overflow-y-auto">
-          <p class="text-slate-500">Query ChromaDB for relevant SOPs and response steps.</p>
+        <div id="rag-results" class="text-xs text-slate-300 space-y-3">
+          <p class="text-slate-500">Enter a query above to retrieve matching SOP sections from ChromaDB.</p>
         </div>
       </div>
     </section>
-
-    <!-- Right Column: Incident Queue & HITL Approvals -->
-    <section class="lg:col-span-7 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="text-base font-semibold">Live Incident Queue</h2>
-        <button onclick="loadIncidents()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">
-          Refresh
-        </button>
-      </div>
-      <div id="incidents-list" class="space-y-4"></div>
-    </section>
-    </div>
   </main>
 
   <script>
+    let activeTab = "home";
+
+    function switchTab(tab) {
+      activeTab = tab;
+      ["home", "command", "rag"].forEach((t) => {
+        document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById(`nav-${t}`);
+        if (btn) {
+          btn.className = t === tab
+            ? "nav-btn px-4 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition"
+            : "nav-btn px-4 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition";
+        }
+      });
+    }
+
+    function fillSample(type) {
+      const samples = {
+        critical: {
+          title: "Active ransomware encryption and data exfiltration on prod-db-01",
+          reporter: "Alice Chen",
+          location: "US-East Data Center",
+          affected_system: "prod-db-01",
+          description: "Critical ransomware activity detected on production database server with unauthorized root credential usage and suspected PII data exfiltration to an external IP."
+        },
+        high: {
+          title: "Corrosive acid spill near Warehouse B floor drain",
+          reporter: "Marcus Vance",
+          location: "Warehouse B - Loading Dock",
+          affected_system: "HVAC & Drainage Zone 2",
+          description: "Chemical reagent container leaked approximately 4 liters of corrosive acid near the floor drain with noticeable vapor fumes."
+        },
+        medium: {
+          title: "Minor phishing email reported by finance user",
+          reporter: "Priya Nair",
+          location: "HQ Floor 3",
+          affected_system: "corporate-email",
+          description: "Employee received a suspicious phishing email requesting password reset and reported it without clicking any links or entering credentials."
+        }
+      };
+      const s = samples[type];
+      document.getElementById("title").value = s.title;
+      document.getElementById("reporter").value = s.reporter;
+      document.getElementById("location").value = s.location;
+      document.getElementById("affected_system").value = s.affected_system;
+      document.getElementById("description").value = s.description;
+    }
+
     const severityBadge = (sev) => {
       const map = {
         critical: "bg-red-500/20 text-red-300 border-red-500/40",
@@ -142,24 +345,35 @@
     async function loadHealth() {
       const res = await fetch("/api/health");
       const data = await res.json();
-      document.getElementById("health-badge").textContent =
-        `DB: ${data.database_backend} | LLM: ${data.llm_mode} | RAG: ${data.embedding_provider}`;
+      document.getElementById("health-badge").innerHTML =
+        `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>DB: ${data.database_backend} &bull; LLM: ${data.llm_mode}</span>`;
     }
 
     async function loadIncidents() {
-      const res = await fetch("/api/incidents");
+      const filter = document.getElementById("status-filter")?.value || "";
+      const url = filter ? `/api/incidents?status=${encodeURIComponent(filter)}` : "/api/incidents";
+      const res = await fetch(url);
       const incidents = await res.json();
+
+      // Update Home KPI stats from unfiltered list when no filter is active
+      if (!filter) {
+        document.getElementById("stat-total").textContent = incidents.length;
+        document.getElementById("stat-approval").textContent = incidents.filter(i => i.status === "awaiting_approval").length;
+        document.getElementById("stat-tickets").textContent = incidents.filter(i => i.ticket !== null).length;
+      }
+
       const container = document.getElementById("incidents-list");
       if (!incidents.length) {
-        container.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500">No incidents submitted yet.</div>`;
+        container.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-500">No incidents found. Submit one on the left or try a 1-click sample.</div>`;
         return;
       }
+
       container.innerHTML = incidents.map((inc) => {
         const a = inc.analysis || {};
         const sev = a.severity || "unknown";
         const awaiting = inc.status === "awaiting_approval";
         return `
-          <div class="bg-slate-900 border ${awaiting ? 'border-amber-500/60' : 'border-slate-800'} rounded-xl p-5 space-y-3">
+          <div class="bg-slate-900 border ${awaiting ? 'border-amber-500/60' : 'border-slate-800'} rounded-2xl p-5 space-y-3 shadow">
             <div class="flex items-start justify-between gap-3">
               <div>
                 <div class="flex items-center gap-2 text-xs text-slate-400">
@@ -169,16 +383,16 @@
                   <span>&bull;</span>
                   <span>${inc.location}</span>
                 </div>
-                <h3 class="font-semibold text-sm mt-1">${inc.title}</h3>
+                <h3 class="font-semibold text-sm mt-1 text-white">${inc.title}</h3>
               </div>
-              <div class="flex items-center gap-2">
-                <span class="text-xs px-2.5 py-0.5 rounded-full border ${severityBadge(sev)} uppercase">${sev}</span>
-                <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700">${inc.status}</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-[11px] px-2.5 py-0.5 rounded-full border ${severityBadge(sev)} uppercase font-medium">${sev}</span>
+                <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700">${inc.status}</span>
               </div>
             </div>
-            <p class="text-xs text-slate-300">${a.summary || inc.description}</p>
+            <p class="text-xs text-slate-300 leading-relaxed">${a.summary || inc.description}</p>
             ${a.retrieved_procedures && a.retrieved_procedures.length ? `
-              <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
                 <div class="text-[11px] font-semibold text-indigo-300 mb-1">Retrieved Safety SOPs (${a.retrieved_procedures.length})</div>
                 <ul class="text-xs text-slate-400 list-disc pl-4 space-y-1">
                   ${a.retrieved_procedures.slice(0, 2).map(p => `<li><span class="text-slate-200">${p.source}</span>: ${p.title}</li>`).join("")}
@@ -186,19 +400,23 @@
               </div>
             ` : ""}
             ${awaiting ? `
-              <div class="bg-amber-950/40 border border-amber-500/40 rounded-lg p-3 space-y-2">
+              <div class="bg-amber-950/40 border border-amber-500/40 rounded-xl p-3.5 space-y-2">
                 <div class="text-xs font-semibold text-amber-300">Human Approval Required</div>
                 <p class="text-xs text-amber-100">${inc.approval?.proposed_action || "Critical action requires authorization."}</p>
                 <div class="flex gap-2 pt-1">
-                  <button onclick="decide('${inc.incident_id}', 'approved')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-medium">Approve &amp; Create Ticket</button>
-                  <button onclick="decide('${inc.incident_id}', 'rejected')" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-xs font-medium">Reject Action</button>
+                  <button onclick="decide('${inc.incident_id}', 'approved')" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-semibold text-white">Approve &amp; Create Ticket</button>
+                  <button onclick="decide('${inc.incident_id}', 'rejected')" class="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-xs font-semibold text-white">Reject Action</button>
                 </div>
               </div>
             ` : ""}
             ${inc.ticket ? `
-              <div class="flex items-center justify-between text-xs bg-slate-950 border border-slate-800 rounded-lg px-3 py-2">
-                <span>Ticket: <strong class="font-mono text-emerald-400">${inc.ticket.ticket_id}</strong> &bull; ${inc.ticket.priority}</span>
-                <span class="text-slate-400">${inc.ticket.assigned_team}</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5">
+                <span>Ticket: <strong class="font-mono text-emerald-400">${inc.ticket.ticket_id}</strong> &bull; ${inc.ticket.priority} &bull; <span class="text-slate-300">${inc.ticket.assigned_team}</span></span>
+                ${inc.status !== "resolved" && inc.status !== "closed" ? `
+                  <button onclick="resolveIncident('${inc.incident_id}')" class="text-[11px] px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
+                    Mark Resolved
+                  </button>
+                ` : `<span class="text-emerald-400 font-medium">Resolved</span>`}
               </div>
             ` : ""}
           </div>
@@ -211,6 +429,15 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision, reviewer: "Incident Commander", comment: `Dashboard ${decision}` })
+      });
+      await loadIncidents();
+    }
+
+    async function resolveIncident(incidentId) {
+      await fetch(`/api/incidents/${incidentId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "resolved", updated_by: "Operations Lead", notes: "Resolved via Command Center" })
       });
       await loadIncidents();
     }
@@ -239,20 +466,24 @@
       const res = await fetch("/api/rag/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, top_k: 3 }),
+        body: JSON.stringify({ query, top_k: 4 }),
       });
       const data = await res.json();
       document.getElementById("rag-results").innerHTML = `
-        <div class="p-3 bg-slate-950 border border-slate-800 rounded-lg text-slate-200 whitespace-pre-line">${data.synthesized_guidance}</div>
+        <div class="p-4 bg-slate-950 border border-indigo-500/30 rounded-xl text-slate-200 whitespace-pre-line">${data.synthesized_guidance}</div>
         ${data.procedures.map(p => `
-          <div class="p-2.5 bg-slate-950/60 border border-slate-800 rounded-lg">
-            <div class="font-semibold text-indigo-300">${p.source} (score: ${p.relevance_score})</div>
-            <div class="text-slate-400 mt-1">${p.content.slice(0, 220)}...</div>
+          <div class="p-4 bg-slate-950/70 border border-slate-800 rounded-xl">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-semibold text-indigo-300">${p.source} &mdash; ${p.title}</span>
+              <span class="text-[11px] text-slate-400">Score: ${p.relevance_score}</span>
+            </div>
+            <div class="text-slate-400 whitespace-pre-line">${p.content}</div>
           </div>
         `).join("")}
       `;
     });
 
+    switchTab("home");
     loadHealth();
     loadIncidents();
   </script>
