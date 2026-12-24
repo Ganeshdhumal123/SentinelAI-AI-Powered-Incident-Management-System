@@ -24,6 +24,14 @@ class Settings(BaseSettings):
     mongodb_db_name: str = "sentinelai"
     use_in_memory_db: bool = False
     local_db_path: str = "./data/local_store.json"
+    checkpoint_db_path: str = "./data/langgraph_checkpoints.db"
+
+    # Auth & RBAC
+    auth_enabled: bool = True
+    jwt_secret: str = "sentinelai-dev-secret-change-in-production"
+
+    # Notifications
+    alert_webhook_url: str = ""
 
     # ChromaDB & RAG
     chroma_persist_dir: str = "./chroma_db"

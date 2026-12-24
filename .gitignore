@@ -21,6 +21,7 @@ htmlcov/
 # Vector DB & Local Data
 chroma_db/
 data/local_store.json
+data/langgraph_checkpoints.db
 *.sqlite3
 
 # IDE

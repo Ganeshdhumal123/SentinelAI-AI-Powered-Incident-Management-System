@@ -16,6 +16,7 @@ from app.core.config import Settings, get_settings
 from app.db.repository import IncidentRepository
 from app.rag.pipeline import SafetyRAGPipeline
 from app.services.incident_service import IncidentService
+from app.services.notifications import NotificationService
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -33,7 +34,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         rag.ingest_documents(force_reindex=False)
 
         agent = IncidentAgent(settings, rag)
-        app.state.incident_service = IncidentService(repo, rag, agent)
+        notifications = NotificationService(settings)
+        app.state.incident_service = IncidentService(repo, rag, agent, notifications)
         try:
             yield
         finally:

@@ -11,6 +11,8 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from app.agent.checkpointer import PersistentSQLiteMemorySaver
+
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.models.schemas import (
@@ -77,7 +79,10 @@ class IncidentAgent:
         self.settings = settings
         self.logger = get_logger(__name__, settings.log_level)
         self.rag = rag_pipeline
-        self.checkpointer = MemorySaver()
+        if settings.use_in_memory_db or not settings.checkpoint_db_path.strip():
+            self.checkpointer = MemorySaver()
+        else:
+            self.checkpointer = PersistentSQLiteMemorySaver(settings.checkpoint_db_path)
         self.graph = self._build_graph()
 
     def _build_graph(self):

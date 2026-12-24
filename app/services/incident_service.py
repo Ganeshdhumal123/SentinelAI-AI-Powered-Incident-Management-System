@@ -28,6 +28,7 @@ from app.models.schemas import (
     TicketRecord,
 )
 from app.rag.pipeline import SafetyRAGPipeline
+from app.services.notifications import NotificationService
 
 _VALID_STATUS_TRANSITIONS: dict[IncidentStatus, set[IncidentStatus]] = {
     IncidentStatus.TICKET_CREATED: {
@@ -57,10 +58,12 @@ class IncidentService:
         repository: IncidentRepository,
         rag_pipeline: SafetyRAGPipeline,
         agent: IncidentAgent,
+        notifications: Optional[NotificationService] = None,
     ) -> None:
         self.repo = repository
         self.rag = rag_pipeline
         self.agent = agent
+        self.notifications = notifications or NotificationService(repository.settings)
         self.logger = get_logger(__name__, repository.settings.log_level)
 
     async def submit_incident(self, payload: IncidentCreate) -> IncidentRecord:
@@ -142,7 +145,24 @@ class IncidentService:
             record.status.value,
             analysis.severity.value,
         )
-        return await self.repo.save_incident(record)
+        saved = await self.repo.save_incident(record)
+        if analysis.requires_human_approval:
+            await self.notifications.notify(
+                event_type="CRITICAL_APPROVAL_REQUIRED",
+                severity=analysis.severity.value,
+                incident_id=incident_id,
+                title=payload.title,
+                message=f"Human approval needed: {analysis.critical_action_proposed}",
+            )
+        elif record.ticket is not None:
+            await self.notifications.notify(
+                event_type="TICKET_CREATED",
+                severity=analysis.severity.value,
+                incident_id=incident_id,
+                title=payload.title,
+                message=f"Ticket {record.ticket.ticket_id} assigned to {record.ticket.assigned_team}.",
+            )
+        return saved
 
     async def process_approval(
         self, incident_id: str, payload: ApprovalActionRequest
@@ -223,7 +243,15 @@ class IncidentService:
                 )
             )
 
-        return await self.repo.save_incident(record)
+        saved = await self.repo.save_incident(record)
+        await self.notifications.notify(
+            event_type="APPROVAL_DECISION",
+            severity=record.analysis.severity.value if record.analysis else "unknown",
+            incident_id=incident_id,
+            title=record.title,
+            message=f"{payload.decision.value.upper()} by {payload.reviewer}",
+        )
+        return saved
 
     async def update_status(
         self, incident_id: str, payload: IncidentStatusUpdate

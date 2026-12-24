@@ -10,6 +10,55 @@
   <!-- Toast Banner -->
   <div id="toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border text-xs font-medium shadow-2xl transition-all"></div>
 
+  <!-- Sign-In Modal (RBAC) -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-semibold text-white">Sign In to SentinelAI</h3>
+          <p class="text-xs text-slate-400">Role-Based Access Control (JWT)</p>
+        </div>
+        <button onclick="closeAuthModal()" class="text-slate-400 hover:text-white text-sm">&times;</button>
+      </div>
+      <div class="space-y-1.5">
+        <div class="text-[11px] text-slate-400">Quick 1-Click Demo Roles:</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="quickLogin('commander@sentinelai.local', 'commander123')" class="text-xs px-3 py-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-left">
+            <div class="font-semibold">Commander</div>
+            <div class="text-[10px] opacity-75">Approve / Reject Critical</div>
+          </button>
+          <button type="button" onclick="quickLogin('operator@sentinelai.local', 'operator123')" class="text-xs px-3 py-2 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-left">
+            <div class="font-semibold">Operator</div>
+            <div class="text-[10px] opacity-75">Status &amp; SOP Upload</div>
+          </button>
+          <button type="button" onclick="quickLogin('reporter@sentinelai.local', 'reporter123')" class="text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-left">
+            <div class="font-semibold">Reporter</div>
+            <div class="text-[10px] opacity-75">Submit Incidents Only</div>
+          </button>
+          <button type="button" onclick="quickLogin('admin@sentinelai.local', 'admin123')" class="text-xs px-3 py-2 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-left">
+            <div class="font-semibold">Admin</div>
+            <div class="text-[10px] opacity-75">Full Access</div>
+          </button>
+        </div>
+      </div>
+      <form id="login-form" class="space-y-3 pt-2 border-t border-slate-800">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Email</label>
+          <input id="login-email" type="email" required placeholder="commander@sentinelai.local"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Password</label>
+          <input id="login-password" type="password" required placeholder="••••••••"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs focus:outline-none focus:border-indigo-500" />
+        </div>
+        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold py-2 rounded-lg">
+          Sign In
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- Top Navigation -->
   <header class="border-b border-slate-800/80 bg-slate-900/90 backdrop-blur-md sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
@@ -43,10 +92,14 @@
       </nav>
 
       <div class="flex items-center gap-3">
-        <div id="health-badge" class="hidden sm:flex items-center gap-2 text-[11px] px-3 py-1.5 rounded-full bg-slate-950 border border-slate-800 text-slate-300">
+        <div id="health-badge" class="hidden lg:flex items-center gap-2 text-[11px] px-3 py-1.5 rounded-full bg-slate-950 border border-slate-800 text-slate-300">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
           <span>Connecting...</span>
         </div>
+        <button id="auth-btn" onclick="openAuthModal()"
+          class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+          Sign In
+        </button>
         <button onclick="switchTab('command')"
           class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition shadow-md shadow-indigo-600/20">
           + Report Incident
@@ -245,6 +298,17 @@
             </button>
           </form>
         </div>
+
+        <!-- Recent Alert Notifications -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">Alert &amp; Webhook Feed</h3>
+            <span class="text-[11px] text-slate-400">Real-time events</span>
+          </div>
+          <div id="notifications-list" class="space-y-2 text-xs max-h-56 overflow-y-auto">
+            <p class="text-slate-500">No alerts dispatched yet.</p>
+          </div>
+        </div>
       </div>
 
       <div class="lg:col-span-7 space-y-4">
@@ -404,7 +468,12 @@
     }
 
     async function apiFetch(url, options = {}) {
-      const res = await fetch(url, { cache: "no-store", ...options });
+      const token = localStorage.getItem("sentinelai_token");
+      const headers = { ...(options.headers || {}) };
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const res = await fetch(url, { cache: "no-store", ...options, headers });
       if (!res.ok) {
         let detail = `Request failed (${res.status})`;
         try {
@@ -414,6 +483,72 @@
         throw new Error(detail);
       }
       return res.json();
+    }
+
+    function openAuthModal() {
+      document.getElementById("auth-modal").classList.remove("hidden");
+    }
+
+    function closeAuthModal() {
+      document.getElementById("auth-modal").classList.add("hidden");
+    }
+
+    function updateAuthBadge() {
+      const rawUser = localStorage.getItem("sentinelai_user");
+      const btn = document.getElementById("auth-btn");
+      if (rawUser) {
+        try {
+          const u = JSON.parse(rawUser);
+          btn.innerHTML = `<span class="text-indigo-300 font-semibold">${escapeHtml(u.role.toUpperCase())}</span> &bull; ${escapeHtml(u.name)}`;
+          return;
+        } catch {}
+      }
+      btn.textContent = "Sign In";
+    }
+
+    async function quickLogin(email, password) {
+      try {
+        const data = await apiFetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        localStorage.setItem("sentinelai_token", data.access_token);
+        localStorage.setItem("sentinelai_user", JSON.stringify(data.user));
+        updateAuthBadge();
+        closeAuthModal();
+        showToast(`Signed in as ${data.user.name} (${data.user.role}).`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await quickLogin(
+        document.getElementById("login-email").value,
+        document.getElementById("login-password").value
+      );
+    });
+
+    async function loadNotifications() {
+      try {
+        const items = await apiFetch("/api/notifications?limit=15");
+        const container = document.getElementById("notifications-list");
+        if (!items.length) {
+          container.innerHTML = `<p class="text-slate-500">No alerts dispatched yet.</p>`;
+          return;
+        }
+        container.innerHTML = items.map(n => `
+          <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-0.5">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-semibold text-amber-300">${escapeHtml(n.event_type)}</span>
+              <span class="font-mono text-slate-500">${escapeHtml(n.incident_id)}</span>
+            </div>
+            <div class="text-slate-300">${escapeHtml(n.message)}</div>
+          </div>
+        `).join("");
+      } catch {}
     }
 
     function switchTab(tab) {
@@ -428,7 +563,7 @@
         }
       });
       if (tab === "home") loadAnalytics();
-      if (tab === "command") { loadIncidents(); loadAnalytics(); }
+      if (tab === "command") { loadIncidents(); loadAnalytics(); loadNotifications(); }
       if (tab === "rag") loadSOPs();
     }
 
@@ -500,7 +635,7 @@
         btn.textContent = "Refreshing...";
       }
       try {
-        await Promise.all([loadHealth(), loadIncidents(), loadAnalytics()]);
+        await Promise.all([loadHealth(), loadIncidents(), loadAnalytics(), loadNotifications()]);
         if (btn) {
           btn.textContent = "Refreshed ✓";
           setTimeout(() => {
@@ -622,7 +757,7 @@
           body: JSON.stringify({ decision, reviewer: "Incident Commander", comment: `Dashboard ${decision}` })
         });
         showToast(`Incident ${incidentId} ${decision}.`);
-        await Promise.all([loadIncidents(), loadAnalytics()]);
+        await Promise.all([loadIncidents(), loadAnalytics(), loadNotifications()]);
       } catch (err) {
         showToast(err.message, true);
       }
@@ -636,7 +771,7 @@
           body: JSON.stringify({ status: newStatus, updated_by: "Operations Lead", notes: `Updated to ${newStatus} via Command Center` })
         });
         showToast(`Incident ${incidentId} updated to ${newStatus}.`);
-        await Promise.all([loadIncidents(), loadAnalytics()]);
+        await Promise.all([loadIncidents(), loadAnalytics(), loadNotifications()]);
       } catch (err) {
         showToast(err.message, true);
       }
@@ -680,7 +815,7 @@
         });
         e.target.reset();
         showToast(`Submitted ${created.incident_id} (${created.status}).`);
-        await Promise.all([loadIncidents(), loadAnalytics()]);
+        await Promise.all([loadIncidents(), loadAnalytics(), loadNotifications()]);
       } catch (err) {
         showToast(err.message, true);
       } finally {
@@ -736,9 +871,11 @@
     });
 
     switchTab("home");
+    updateAuthBadge();
     loadHealth();
     loadAnalytics();
     loadIncidents();
+    loadNotifications();
   </script>
 </body>
 </html>

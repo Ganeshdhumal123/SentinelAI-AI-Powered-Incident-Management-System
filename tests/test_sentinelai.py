@@ -1,4 +1,4 @@
-"""End-to-end tests for SentinelAI RAG pipeline, LangGraph HITL agent, and FastAPI APIs."""
+"""End-to-end tests for SentinelAI RAG pipeline, LangGraph HITL agent, RBAC, notifications, and FastAPI APIs."""
 
 from __future__ import annotations
 
@@ -7,10 +7,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent.incident_agent import IncidentAgent
 from app.core.config import Settings
 from app.db.repository import IncidentRepository
 from app.main import create_app
-from app.models.schemas import IncidentRecord
+from app.models.schemas import ApprovalDecision, IncidentRecord
 from app.rag.pipeline import SafetyRAGPipeline
 
 
@@ -21,6 +22,8 @@ def test_settings(tmp_path: Path) -> Settings:
     shutil.copytree(src_docs, docs_copy)
     return Settings(
         use_in_memory_db=True,
+        auth_enabled=True,
+        jwt_secret="test-jwt-secret",
         google_api_key="",
         chroma_persist_dir=str(tmp_path / "chroma_db"),
         safety_docs_dir=str(docs_copy),
@@ -33,6 +36,13 @@ def client(test_settings: Settings):
     app = create_app(custom_settings=test_settings)
     with TestClient(app) as test_client:
         yield test_client
+
+
+def _auth_headers(client: TestClient, email: str, password: str) -> dict[str, str]:
+    res = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert res.status_code == 200
+    token = res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
 
 
 def test_rag_ingest_and_retrieve(test_settings: Settings):
@@ -76,7 +86,10 @@ def test_low_severity_incident_auto_creates_ticket(client: TestClient):
     assert data["ticket"]["ticket_id"].startswith("TKT-")
 
 
-def test_critical_incident_hitl_approval_flow(client: TestClient):
+def test_critical_incident_hitl_approval_rbac_and_notifications(client: TestClient):
+    commander_headers = _auth_headers(client, "commander@sentinelai.local", "commander123")
+    reporter_headers = _auth_headers(client, "reporter@sentinelai.local", "reporter123")
+
     submit_res = client.post(
         "/api/incidents",
         json={
@@ -96,16 +109,43 @@ def test_critical_incident_hitl_approval_flow(client: TestClient):
     assert incident["analysis"]["requires_human_approval"] is True
     assert incident["ticket"] is None
 
+    # Notification should be recorded for awaiting approval
+    notif_res = client.get("/api/notifications")
+    assert notif_res.status_code == 200
+    assert any(
+        n["incident_id"] == inc_id and n["event_type"] == "CRITICAL_APPROVAL_REQUIRED"
+        for n in notif_res.json()
+    )
+
+    # RBAC: Unauthenticated -> 401; Reporter -> 403
+    assert (
+        client.post(
+            f"/api/incidents/{inc_id}/approve",
+            json={"decision": "approved", "reviewer": "Anon"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            f"/api/incidents/{inc_id}/approve",
+            headers=reporter_headers,
+            json={"decision": "approved", "reviewer": "Reporter"},
+        ).status_code
+        == 403
+    )
+
     # Cannot jump directly from awaiting_approval to resolved without approval
     bad_transition = client.patch(
         f"/api/incidents/{inc_id}/status",
+        headers=commander_headers,
         json={"status": "resolved", "updated_by": "SOC Lead"},
     )
     assert bad_transition.status_code == 400
 
-    # Approve critical action -> resumes LangGraph and creates ticket
+    # Approve critical action as Commander -> resumes LangGraph and creates ticket
     approve_res = client.post(
         f"/api/incidents/{inc_id}/approve",
+        headers=commander_headers,
         json={
             "decision": "approved",
             "reviewer": "CISO",
@@ -122,6 +162,7 @@ def test_critical_incident_hitl_approval_flow(client: TestClient):
     # Update status to resolved
     status_res = client.patch(
         f"/api/incidents/{inc_id}/status",
+        headers=commander_headers,
         json={"status": "resolved", "updated_by": "SOC Lead", "notes": "Contained and restored."},
     )
     assert status_res.status_code == 200
@@ -131,6 +172,7 @@ def test_critical_incident_hitl_approval_flow(client: TestClient):
 
 
 def test_critical_incident_rejection_flow(client: TestClient):
+    commander_headers = _auth_headers(client, "commander@sentinelai.local", "commander123")
     submit_res = client.post(
         "/api/incidents",
         json={
@@ -146,6 +188,7 @@ def test_critical_incident_rejection_flow(client: TestClient):
 
     reject_res = client.post(
         f"/api/incidents/{inc_id}/approve",
+        headers=commander_headers,
         json={
             "decision": "rejected",
             "reviewer": "EHS Director",
@@ -159,12 +202,14 @@ def test_critical_incident_rejection_flow(client: TestClient):
 
 
 def test_rag_query_and_dynamic_sop_upload(client: TestClient):
+    operator_headers = _auth_headers(client, "operator@sentinelai.local", "operator123")
     docs_res = client.get("/api/rag/documents")
     assert docs_res.status_code == 200
     assert len(docs_res.json()) == 5
 
     upload_res = client.post(
         "/api/rag/documents",
+        headers=operator_headers,
         json={
             "filename": "drone_battery_sop.md",
             "title": "SOP-006: Lithium Battery Thermal Runaway Procedure",
@@ -245,3 +290,38 @@ async def test_local_json_persistence_across_restarts(tmp_path: Path):
     assert loaded is not None
     assert loaded.title == "Test Persistence"
     await repo2.close()
+
+
+def test_persistent_langgraph_checkpointer_across_agent_restarts(tmp_path: Path):
+    docs_copy = tmp_path / "safety_docs"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "data" / "safety_docs", docs_copy)
+    settings = Settings(
+        use_in_memory_db=False,
+        checkpoint_db_path=str(tmp_path / "checkpoints.db"),
+        chroma_persist_dir=str(tmp_path / "chroma"),
+        safety_docs_dir=str(docs_copy),
+    )
+    rag = SafetyRAGPipeline(settings)
+
+    # Agent 1 pauses on critical incident
+    agent1 = IncidentAgent(settings, rag)
+    agent1.run_initial_analysis(
+        {
+            "incident_id": "INC-CKPT1",
+            "title": "Critical database ransomware",
+            "description": "Critical ransomware encryption on production server.",
+            "location": "US-East",
+            "affected_system": "db-01",
+        }
+    )
+
+    # Agent 2 (new instance simulating server restart) resumes the exact LangGraph checkpoint
+    agent2 = IncidentAgent(settings, rag)
+    resumed = agent2.resume_after_approval(
+        incident_id="INC-CKPT1",
+        decision=ApprovalDecision.APPROVED,
+        reviewer="CISO",
+        comment="Resumed after restart",
+    )
+    assert resumed["final_status"] == "ticket_created"
+    assert resumed["ticket"] is not None
