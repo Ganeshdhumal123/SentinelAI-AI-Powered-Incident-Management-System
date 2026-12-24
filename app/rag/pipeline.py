@@ -205,7 +205,20 @@ class SafetyRAGPipeline:
 
         k = top_k or self.settings.rag_top_k
         fetch_k = min(total_chunks, max(k * 2, k))
-        results = vectorstore.similarity_search_with_score(query, k=fetch_k)
+        try:
+            results = vectorstore.similarity_search_with_score(query, k=fetch_k)
+        except Exception as exc:
+            # Self-heal if existing Chroma collection has a different embedding dimension
+            self.logger.warning(
+                "Chroma query failed (%s); re-indexing safety documents...", exc
+            )
+            self.ingest_documents(force_reindex=True)
+            vectorstore = self._get_vectorstore()
+            total_chunks = vectorstore._collection.count()
+            if total_chunks == 0:
+                return []
+            fetch_k = min(total_chunks, max(k * 2, k))
+            results = vectorstore.similarity_search_with_score(query, k=fetch_k)
 
         scored: list[RetrievedProcedure] = []
         for doc, distance in results:
