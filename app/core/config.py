@@ -1,6 +1,8 @@
 """Application configuration loaded from environment variables."""
 
+import os
 from functools import lru_cache
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,6 +47,17 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _adjust_paths_for_vercel(self) -> "Settings":
+        if os.environ.get("VERCEL"):
+            if self.chroma_persist_dir.startswith("./"):
+                self.chroma_persist_dir = "/tmp/chroma_db"
+            if self.local_db_path.startswith("./"):
+                self.local_db_path = "/tmp/local_store.json"
+            if self.checkpoint_db_path.startswith("./"):
+                self.checkpoint_db_path = "/tmp/langgraph_checkpoints.db"
+        return self
 
 
 @lru_cache
