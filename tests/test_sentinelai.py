@@ -325,3 +325,39 @@ def test_persistent_langgraph_checkpointer_across_agent_restarts(tmp_path: Path)
     )
     assert resumed["final_status"] == "ticket_created"
     assert resumed["ticket"] is not None
+
+
+def test_ai_timeout_escalates_to_human_approval(tmp_path: Path):
+    import time
+
+    docs_copy = tmp_path / "safety_docs"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "data" / "safety_docs", docs_copy)
+    settings = Settings(
+        use_in_memory_db=True,
+        auth_enabled=True,
+        ai_timeout_seconds=0.1,
+        chroma_persist_dir=str(tmp_path / "chroma"),
+        safety_docs_dir=str(docs_copy),
+    )
+    app = create_app(custom_settings=settings)
+    with TestClient(app) as tc:
+        # Simulate slow AI agent exceeding ai_timeout_seconds=0.1s
+        def slow_agent(_state):
+            time.sleep(0.5)
+            return {}
+
+        app.state.incident_service.agent.run_initial_analysis = slow_agent
+        res = tc.post(
+            "/api/incidents",
+            json={
+                "title": "Slow AI timeout test",
+                "description": "Testing that slow AI analysis escalates to human approval.",
+                "reporter": "Tester",
+            },
+        )
+        assert res.status_code == 201
+        body = res.json()
+        assert body["status"] == "awaiting_approval"
+        assert body["approval"]["required"] is True
+        assert "time limit" in body["analysis"]["summary"].lower()
+

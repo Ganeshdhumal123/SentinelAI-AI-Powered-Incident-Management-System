@@ -17,6 +17,7 @@ from app.models.schemas import (
     ApprovalDecision,
     ApprovalState,
     AuditLogEntry,
+    IncidentCategory,
     IncidentCreate,
     IncidentRecord,
     IncidentStatus,
@@ -87,30 +88,66 @@ class IncidentService:
         )
         await self.repo.create_incident(record)
 
-        # Offload blocking LangGraph + ChromaDB + LLM execution from asyncio loop
-        agent_result = await asyncio.to_thread(
-            self.agent.run_initial_analysis,
-            {
-                "incident_id": incident_id,
-                "title": payload.title,
-                "description": payload.description,
-                "location": record.location,
-                "affected_system": payload.affected_system,
-            },
-        )
-
-        analysis = AIAnalysisResult.model_validate(agent_result["analysis"])
-        record.analysis = analysis
-        record.audit_log.append(
-            AuditLogEntry(
-                actor="SentinelAI-Agent",
-                action="ai_analysis_completed",
-                details=(
-                    f"Classified as {analysis.category.value} "
-                    f"(severity={analysis.severity.value}, confidence={analysis.confidence:.2f})."
+        # Offload blocking LangGraph + ChromaDB + LLM execution with a strict timeout
+        timeout_sec = self.repo.settings.ai_timeout_seconds
+        try:
+            agent_result = await asyncio.wait_for(
+                asyncio.to_thread(
+                    self.agent.run_initial_analysis,
+                    {
+                        "incident_id": incident_id,
+                        "title": payload.title,
+                        "description": payload.description,
+                        "location": record.location,
+                        "affected_system": payload.affected_system,
+                    },
                 ),
+                timeout=timeout_sec,
             )
-        )
+            analysis = AIAnalysisResult.model_validate(agent_result["analysis"])
+            record.analysis = analysis
+            record.audit_log.append(
+                AuditLogEntry(
+                    actor="SentinelAI-Agent",
+                    action="ai_analysis_completed",
+                    details=(
+                        f"Classified as {analysis.category.value} "
+                        f"(severity={analysis.severity.value}, confidence={analysis.confidence:.2f})."
+                    ),
+                )
+            )
+        except (asyncio.TimeoutError, Exception) as exc:
+            reason = (
+                f"AI analysis exceeded {timeout_sec}s time limit"
+                if isinstance(exc, asyncio.TimeoutError)
+                else f"AI analysis error ({exc})"
+            )
+            self.logger.warning("Escalating %s to human review: %s", incident_id, reason)
+            analysis = AIAnalysisResult(
+                category=IncidentCategory.OPERATIONAL,
+                severity=SeverityLevel.HIGH,
+                confidence=0.0,
+                summary=f"Escalated to human review: {reason}.",
+                reasoning=reason,
+                recommended_actions=[
+                    "Review incident details manually",
+                    "Consult Safety SOPs (RAG) tab if needed",
+                    "Approve to create ticket or reject if invalid",
+                ],
+                requires_human_approval=True,
+                critical_action_proposed=f"Manual triage required ({reason}).",
+                assigned_team="Incident Response Team",
+                retrieved_procedures=[],
+            )
+            agent_result = {"ticket": None}
+            record.analysis = analysis
+            record.audit_log.append(
+                AuditLogEntry(
+                    actor="SentinelAI-Watchdog",
+                    action="ai_escalated_to_human",
+                    details=reason,
+                )
+            )
 
         if analysis.requires_human_approval:
             record.status = IncidentStatus.AWAITING_APPROVAL
@@ -310,3 +347,33 @@ class IncidentService:
     async def get_analytics(self) -> AnalyticsSummary:
         sops = await self.list_sops()
         return await self.repo.get_analytics(sop_documents=len(sops))
+
+    async def recover_stuck_analyzing(self) -> int:
+        """Escalate any orphaned 'analyzing' incidents from prior crashes to human review."""
+        stuck = await self.repo.list_incidents(status=IncidentStatus.ANALYZING, limit=200)
+        for rec in stuck:
+            rec.status = IncidentStatus.AWAITING_APPROVAL
+            rec.approval = ApprovalState(
+                required=True,
+                status=ApprovalDecision.PENDING,
+                proposed_action="Previous AI analysis did not complete; manual human review required.",
+            )
+            if rec.analysis is None:
+                rec.analysis = AIAnalysisResult(
+                    category=IncidentCategory.OPERATIONAL,
+                    severity=SeverityLevel.HIGH,
+                    confidence=0.0,
+                    summary="Escalated to human review after incomplete AI analysis.",
+                    reasoning="Recovered from 'analyzing' state on startup.",
+                    requires_human_approval=True,
+                    critical_action_proposed=rec.approval.proposed_action,
+                )
+            rec.audit_log.append(
+                AuditLogEntry(
+                    actor="SentinelAI-Watchdog",
+                    action="recovered_to_human_review",
+                    details="Incident was stuck in 'analyzing' and was escalated to human approval.",
+                )
+            )
+            await self.repo.save_incident(rec)
+        return len(stuck)

@@ -35,7 +35,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
         agent = IncidentAgent(settings, rag)
         notifications = NotificationService(settings)
-        app.state.incident_service = IncidentService(repo, rag, agent, notifications)
+        service = IncidentService(repo, rag, agent, notifications)
+        await service.recover_stuck_analyzing()
+        app.state.incident_service = service
         try:
             yield
         finally:

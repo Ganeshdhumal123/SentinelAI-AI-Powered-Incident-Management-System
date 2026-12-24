@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     google_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     gemini_embedding_model: str = "models/text-embedding-004"
+    ai_timeout_seconds: float = 15.0
 
     # MongoDB & Local Persistence Fallback
     mongodb_uri: str = "mongodb://localhost:27017"
