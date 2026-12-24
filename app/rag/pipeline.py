@@ -14,7 +14,14 @@ from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.core.config import Settings
-from app.models.schemas import RetrievedProcedure
+from app.core.logging import get_logger
+from app.models.schemas import RetrievedProcedure, SOPDocumentSummary
+
+_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how",
+    "in", "is", "it", "of", "on", "or", "should", "that", "the", "this",
+    "to", "we", "what", "when", "with",
+}
 
 
 class LocalHashEmbeddings(Embeddings):
@@ -24,12 +31,12 @@ class LocalHashEmbeddings(Embeddings):
     indexing and semantic-style similarity search work reliably offline.
     """
 
-    def __init__(self, dimension: int = 256) -> None:
+    def __init__(self, dimension: int = 512) -> None:
         self.dimension = dimension
 
     def _embed_text(self, text: str) -> list[float]:
         vec = [0.0] * self.dimension
-        tokens = re.findall(r"[a-z0-9]+", text.lower())
+        tokens = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in _STOPWORDS]
         if not tokens:
             vec[0] = 1.0
             return vec
@@ -57,10 +64,11 @@ class LocalHashEmbeddings(Embeddings):
 
 
 class SafetyRAGPipeline:
-    """Manages ingestion and retrieval of safety SOPs in ChromaDB."""
+    """Manages ingestion, dynamic SOP uploads, and hybrid retrieval in ChromaDB."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self.logger = get_logger(__name__, settings.log_level)
         self._embeddings = self._build_embeddings()
         self._vectorstore: Optional[Chroma] = None
         self._text_splitter = RecursiveCharacterTextSplitter(
@@ -94,6 +102,51 @@ class SafetyRAGPipeline:
                 collection_metadata={"hnsw:space": "cosine"},
             )
         return self._vectorstore
+
+    def list_documents(self) -> list[SOPDocumentSummary]:
+        """List all safety SOP files present in safety_docs_dir."""
+        docs_dir = Path(self.settings.safety_docs_dir)
+        if not docs_dir.exists():
+            return []
+
+        summaries: list[SOPDocumentSummary] = []
+        for path in sorted(docs_dir.glob("*")):
+            if path.suffix.lower() not in {".md", ".txt"}:
+                continue
+            text = path.read_text(encoding="utf-8")
+            first_line = text.splitlines()[0].lstrip("# ").strip() if text else path.stem
+            summaries.append(
+                SOPDocumentSummary(
+                    filename=path.name,
+                    title=first_line or path.stem,
+                    size_bytes=path.stat().st_size,
+                )
+            )
+        return summaries
+
+    def add_document(self, filename: str, title: str, content: str) -> SOPDocumentSummary:
+        """Persist a new safety SOP document safely and re-index ChromaDB."""
+        docs_dir = Path(self.settings.safety_docs_dir)
+        docs_dir.mkdir(parents=True, exist_ok=True)
+
+        stem = Path(filename).stem
+        safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", stem).strip("_").lower() or "custom_sop"
+        safe_name = f"{safe_stem}.md"
+        target_path = docs_dir / safe_name
+
+        body = content.strip()
+        if not body.startswith("#"):
+            body = f"# {title.strip()}\n\n{body}"
+
+        target_path.write_text(body + "\n", encoding="utf-8")
+        self.ingest_documents(force_reindex=True)
+        self.logger.info("Added safety SOP document '%s' and re-indexed ChromaDB.", safe_name)
+
+        return SOPDocumentSummary(
+            filename=safe_name,
+            title=title.strip(),
+            size_bytes=target_path.stat().st_size,
+        )
 
     def ingest_documents(self, force_reindex: bool = False) -> int:
         """Load safety docs from disk, split into chunks, and store in ChromaDB."""
@@ -131,28 +184,52 @@ class SafetyRAGPipeline:
         vectorstore.add_documents(chunks)
         return len(chunks)
 
+    @staticmethod
+    def _keyword_overlap_score(query: str, text: str) -> float:
+        q_tokens = {
+            t for t in re.findall(r"[a-z0-9]+", query.lower()) if t not in _STOPWORDS
+        }
+        if not q_tokens:
+            return 0.0
+        t_tokens = set(re.findall(r"[a-z0-9]+", text.lower()))
+        matches = len(q_tokens & t_tokens)
+        return matches / len(q_tokens)
+
     def retrieve(self, query: str, top_k: Optional[int] = None) -> list[RetrievedProcedure]:
-        """Retrieve the most relevant safety procedure chunks for a query."""
+        """Retrieve and hybrid-rerank the most relevant safety procedure chunks."""
         self.ingest_documents(force_reindex=False)
         vectorstore = self._get_vectorstore()
-        if vectorstore._collection.count() == 0:
+        total_chunks = vectorstore._collection.count()
+        if total_chunks == 0:
             return []
 
         k = top_k or self.settings.rag_top_k
-        results = vectorstore.similarity_search_with_score(query, k=k)
+        fetch_k = min(total_chunks, max(k * 2, k))
+        results = vectorstore.similarity_search_with_score(query, k=fetch_k)
 
-        procedures: list[RetrievedProcedure] = []
+        scored: list[RetrievedProcedure] = []
         for doc, distance in results:
-            similarity = 1.0 - float(distance)
-            procedures.append(
+            vector_sim = max(0.0, min(1.0, 1.0 - float(distance)))
+            keyword_sim = self._keyword_overlap_score(
+                query, f"{doc.metadata.get('title', '')} {doc.page_content}"
+            )
+            # Blend semantic vector score with lexical overlap for sharper offline & online precision
+            blended = (
+                0.8 * vector_sim + 0.2 * keyword_sim
+                if self.embedding_provider == "gemini"
+                else 0.65 * vector_sim + 0.35 * keyword_sim
+            )
+            scored.append(
                 RetrievedProcedure(
                     source=str(doc.metadata.get("source", "unknown")),
                     title=str(doc.metadata.get("title", "Safety Procedure")),
                     content=doc.page_content.strip(),
-                    relevance_score=round(max(0.0, min(1.0, similarity)), 4),
+                    relevance_score=round(max(0.0, min(1.0, blended)), 4),
                 )
             )
-        return procedures
+
+        scored.sort(key=lambda p: p.relevance_score, reverse=True)
+        return scored[:k]
 
     def synthesize_guidance(
         self, query: str, procedures: list[RetrievedProcedure]
@@ -182,8 +259,8 @@ class SafetyRAGPipeline:
                 )
                 response = llm.invoke(prompt)
                 return str(response.content).strip()
-            except Exception:
-                pass
+            except Exception as exc:
+                self.logger.warning("Gemini guidance synthesis failed; using fallback: %s", exc)
 
         # Deterministic summary fallback when running offline
         top = procedures[0]

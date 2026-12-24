@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from app.core.config import Settings
+from app.core.logging import get_logger
 from app.models.schemas import (
     AIAnalysisResult,
     ApprovalDecision,
@@ -49,12 +50,32 @@ _TEAM_BY_CATEGORY: dict[IncidentCategory, str] = {
     IncidentCategory.OPERATIONAL: "IT Operations Team",
 }
 
+_CRITICAL_ACTION_BY_CATEGORY: dict[IncidentCategory, str] = {
+    IncidentCategory.CHEMICAL_SPILL: "Isolate facility HVAC, dispatch hazmat team, and notify EHS/EPA",
+    IncidentCategory.SAFETY_HAZARD: "Trigger building evacuation, cut zone power, and dispatch EMS/Fire",
+    IncidentCategory.COMPLIANCE: "Lock external data access and initiate 72-hour regulatory breach notice",
+    IncidentCategory.DATA_BREACH: "Quarantine production hosts, revoke admin/API credentials, and initiate breach protocol",
+    IncidentCategory.SECURITY: "Isolate compromised endpoints and revoke active session tokens",
+    IncidentCategory.INFRASTRUCTURE: "Execute multi-region DNS failover and restore primary database snapshot",
+    IncidentCategory.OPERATIONAL: "Escalate to on-call operations lead for service intervention",
+}
+
+_CATEGORY_KEYWORDS: dict[IncidentCategory, tuple[str, ...]] = {
+    IncidentCategory.CHEMICAL_SPILL: ("chemical", "acid", "toxic", "hazmat", "fume", "spill", "solvent", "reagent"),
+    IncidentCategory.SAFETY_HAZARD: ("fire", "smoke", "electrical", "arc", "injury", "evacuate", "sprinkler", "hazard"),
+    IncidentCategory.COMPLIANCE: ("pii", "gdpr", "hipaa", "privacy", "regulatory", "ssn", "pci", "audit"),
+    IncidentCategory.DATA_BREACH: ("exfiltrat", "data breach", "customer data", "data leak", "exposed database", "ransomware"),
+    IncidentCategory.SECURITY: ("unauthorized", "malware", "phishing", "credential", "intrusion", "brute-force", "token"),
+    IncidentCategory.INFRASTRUCTURE: ("outage", "down", "500", "database", "ddos", "latency", "failover", "server", "crash"),
+}
+
 
 class IncidentAgent:
     """LangGraph-powered agent with Gemini LLM and human-in-the-loop approval."""
 
     def __init__(self, settings: Settings, rag_pipeline: SafetyRAGPipeline) -> None:
         self.settings = settings
+        self.logger = get_logger(__name__, settings.log_level)
         self.rag = rag_pipeline
         self.checkpointer = MemorySaver()
         self.graph = self._build_graph()
@@ -131,23 +152,39 @@ class IncidentAgent:
             )
             prompt = (
                 "You are SentinelAI, an expert incident triage agent. Analyze the incident "
-                "using the retrieved safety SOPs and return ONLY valid JSON with keys:\n"
-                '{"category": "<security|data_breach|infrastructure|safety_hazard|chemical_spill|compliance|operational>", '
-                '"severity": "<low|medium|high|critical>", '
-                '"confidence": <float 0..1>, '
-                '"summary": "<1-2 sentence summary>", '
-                '"reasoning": "<why this category and severity>", '
-                '"recommended_actions": ["<step 1>", "<step 2>", "<step 3>"], '
-                '"requires_human_approval": <true if severity is high or critical, else false>, '
-                '"critical_action_proposed": "<string or null>", '
-                '"assigned_team": "<responsible team>"}\n\n'
+                "using the retrieved safety SOPs. Set requires_human_approval=true whenever "
+                "severity is 'high' or 'critical', and describe the critical_action_proposed.\n\n"
                 f"Incident Title: {state['title']}\n"
                 f"Description: {state['description']}\n"
                 f"Location: {state.get('location', 'Unspecified')}\n"
                 f"Affected System: {state.get('affected_system') or 'N/A'}\n\n"
                 f"Retrieved SOPs:\n{sop_context}"
             )
-            response = llm.invoke(prompt)
+
+            # Prefer native structured output, with JSON regex fallback
+            try:
+                structured_llm = llm.with_structured_output(AIAnalysisResult)
+                result = structured_llm.invoke(prompt)
+                if isinstance(result, AIAnalysisResult):
+                    result.retrieved_procedures = procedures
+                    return result
+            except Exception as struct_exc:
+                self.logger.debug("Structured output fallback to JSON parsing: %s", struct_exc)
+
+            json_prompt = (
+                prompt
+                + '\n\nReturn ONLY valid JSON with keys: '
+                '{"category": "<security|data_breach|infrastructure|safety_hazard|chemical_spill|compliance|operational>", '
+                '"severity": "<low|medium|high|critical>", '
+                '"confidence": <float 0..1>, '
+                '"summary": "<1-2 sentence summary>", '
+                '"reasoning": "<why this category and severity>", '
+                '"recommended_actions": ["<step 1>", "<step 2>", "<step 3>"], '
+                '"requires_human_approval": <true|false>, '
+                '"critical_action_proposed": "<string or null>", '
+                '"assigned_team": "<responsible team>"}'
+            )
+            response = llm.invoke(json_prompt)
             raw = str(response.content).strip()
             match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
             if not match:
@@ -157,47 +194,64 @@ class IncidentAgent:
                 p.model_dump(mode="python") for p in procedures
             ]
             return AIAnalysisResult.model_validate(payload)
-        except Exception:
+        except Exception as exc:
+            self.logger.warning("Gemini analysis failed; falling back to rule engine: %s", exc)
             return None
 
     def _analyze_with_rules(
         self, state: AgentState, procedures: list[RetrievedProcedure]
     ) -> AIAnalysisResult:
-        """Deterministic fallback classifier when Gemini API key is absent."""
+        """Weighted deterministic classifier when Gemini API key is absent."""
         text = f"{state['title']} {state['description']}".lower()
 
-        # Category detection
-        if any(k in text for k in ("chemical", "acid", "toxic", "hazmat", "fume", "spill")):
-            category = IncidentCategory.CHEMICAL_SPILL
-            critical_action = "Isolate facility HVAC, dispatch hazmat team, and notify EHS/EPA"
-        elif any(k in text for k in ("fire", "smoke", "electrical", "arc", "injury", "evacuate")):
-            category = IncidentCategory.SAFETY_HAZARD
-            critical_action = "Trigger building evacuation, cut zone power, and dispatch EMS/Fire"
-        elif any(k in text for k in ("pii", "gdpr", "hipaa", "privacy", "regulatory", "ssn")):
-            category = IncidentCategory.COMPLIANCE
-            critical_action = "Lock external data access and initiate 72-hour regulatory breach notice"
-        elif any(k in text for k in ("ransomware", "breach", "exfiltrat", "unauthorized", "malware", "phishing", "credential")):
-            category = (
-                IncidentCategory.DATA_BREACH
-                if "exfiltrat" in text or "breach" in text or "leak" in text
-                else IncidentCategory.SECURITY
-            )
-            critical_action = "Quarantine production hosts and revoke all active admin/API credentials"
-        elif any(k in text for k in ("outage", "down", "500", "database", "ddos", "latency", "failover", "server")):
-            category = IncidentCategory.INFRASTRUCTURE
-            critical_action = "Execute multi-region DNS failover and restore primary database snapshot"
-        else:
-            category = IncidentCategory.OPERATIONAL
-            critical_action = "Escalate to on-call operations lead for service intervention"
+        # Score each category by keyword hits so multi-domain reports pick the strongest match
+        best_category = IncidentCategory.OPERATIONAL
+        best_hits = 0
+        for cat, keywords in _CATEGORY_KEYWORDS.items():
+            hits = sum(1 for kw in keywords if kw in text)
+            if hits > best_hits:
+                best_hits = hits
+                best_category = cat
+
+        critical_action = _CRITICAL_ACTION_BY_CATEGORY[best_category]
 
         # Severity assessment
-        if any(k in text for k in ("critical", "ransomware", "active fire", "toxic", "complete outage", "exfiltration", "emergency", "severe", "production down")):
+        if any(
+            k in text
+            for k in (
+                "critical",
+                "ransomware",
+                "active fire",
+                "toxic",
+                "complete outage",
+                "exfiltration",
+                "emergency",
+                "severe",
+                "production down",
+            )
+        ):
             severity = SeverityLevel.CRITICAL
             confidence = 0.92
-        elif any(k in text for k in ("high", "breach", "malware", "spill", "smoke", "degradation", "failover", "unauthorized")):
+        elif any(
+            k in text
+            for k in (
+                "high",
+                "breach",
+                "malware",
+                "spill",
+                "smoke",
+                "degradation",
+                "failover",
+                "unauthorized",
+                "corrosive",
+            )
+        ):
             severity = SeverityLevel.HIGH
             confidence = 0.85
-        elif any(k in text for k in ("warning", "minor", "blocked", "latency", "phishing", "mislabeled")):
+        elif any(
+            k in text
+            for k in ("warning", "minor", "blocked", "latency", "phishing", "mislabeled")
+        ):
             severity = SeverityLevel.MEDIUM
             confidence = 0.78
         else:
@@ -205,24 +259,25 @@ class IncidentAgent:
             confidence = 0.74
 
         requires_approval = severity in {SeverityLevel.CRITICAL, SeverityLevel.HIGH}
-        recommended_actions = self._extract_actions(procedures, category)
+        recommended_actions = self._extract_actions(procedures, best_category)
 
         return AIAnalysisResult(
-            category=category,
+            category=best_category,
             severity=severity,
             confidence=confidence,
             summary=(
-                f"Classified as {category.value.replace('_', ' ')} incident with "
+                f"Classified as {best_category.value.replace('_', ' ')} incident with "
                 f"{severity.value.upper()} severity based on incident telemetry and SOP matching."
             ),
             reasoning=(
-                f"Matched {len(procedures)} safety SOP excerpt(s); severity '{severity.value}' "
-                f"triggered {'human approval gate' if requires_approval else 'automated ticket creation'}."
+                f"Matched {len(procedures)} safety SOP excerpt(s) ({best_hits} domain signal(s)); "
+                f"severity '{severity.value}' triggered "
+                f"{'human approval gate' if requires_approval else 'automated ticket creation'}."
             ),
             recommended_actions=recommended_actions,
             requires_human_approval=requires_approval,
             critical_action_proposed=critical_action if requires_approval else None,
-            assigned_team=_TEAM_BY_CATEGORY[category],
+            assigned_team=_TEAM_BY_CATEGORY[best_category],
             retrieved_procedures=procedures,
         )
 
@@ -305,8 +360,7 @@ class IncidentAgent:
     def run_initial_analysis(self, initial_state: AgentState) -> dict[str, Any]:
         """Run the LangGraph workflow up to completion or the human approval interrupt."""
         config = {"configurable": {"thread_id": initial_state["incident_id"]}}
-        result = self.graph.invoke(initial_state, config=config)
-        return result
+        return self.graph.invoke(initial_state, config=config)
 
     def resume_after_approval(
         self,
@@ -317,7 +371,7 @@ class IncidentAgent:
     ) -> dict[str, Any]:
         """Resume a paused LangGraph workflow after a human reviewer decides."""
         config = {"configurable": {"thread_id": incident_id}}
-        result = self.graph.invoke(
+        return self.graph.invoke(
             Command(
                 resume={
                     "decision": decision.value,
@@ -327,4 +381,3 @@ class IncidentAgent:
             ),
             config=config,
         )
-        return result

@@ -157,3 +157,34 @@ class RAGQueryResponse(BaseModel):
     query: str
     procedures: list[RetrievedProcedure]
     synthesized_guidance: str
+
+
+class SOPDocumentCreate(BaseModel):
+    """Payload to add a new safety SOP document to the RAG knowledge base."""
+
+    filename: str = Field(..., min_length=3, max_length=100, description="Slug or .md filename")
+    title: str = Field(..., min_length=3, max_length=200)
+    content: str = Field(..., min_length=20, max_length=50000)
+
+
+class SOPDocumentSummary(BaseModel):
+    """Metadata summary of an indexed safety SOP document."""
+
+    filename: str
+    title: str
+    size_bytes: int
+
+
+class AnalyticsSummary(BaseModel):
+    """Aggregated operational metrics across incidents, tickets, and SOPs."""
+
+    total_incidents: int
+    awaiting_approval: int
+    tickets_created: int
+    resolved_or_closed: int
+    rejected: int
+    sop_documents: int
+    by_severity: dict[str, int] = Field(default_factory=dict)
+    by_category: dict[str, int] = Field(default_factory=dict)
+    by_status: dict[str, int] = Field(default_factory=dict)
+    avg_ai_confidence: float = 0.0

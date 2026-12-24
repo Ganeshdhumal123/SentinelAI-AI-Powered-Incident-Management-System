@@ -86,11 +86,14 @@ pytest -v
 
 ## REST API Endpoints
 - `GET /api/health` – Service health, DB backend, and LLM/RAG mode
+- `GET /api/analytics` – Aggregated incident, ticket, SOP, and AI confidence metrics
 - `POST /api/incidents` – Submit an incident for AI triage & RAG retrieval
-- `GET /api/incidents` – List incidents (filterable by `status` and `severity`)
+- `GET /api/incidents` – List incidents (filterable by `status`, `severity`, `category`, and keyword `q`)
 - `GET /api/incidents/{incident_id}` – Get full incident details, SOPs, and audit log
 - `POST /api/incidents/{incident_id}/approve` – Approve or reject a critical action (`approved` / `rejected`)
-- `PATCH /api/incidents/{incident_id}/status` – Update incident status (`in_progress`, `resolved`, `closed`)
+- `PATCH /api/incidents/{incident_id}/status` – Update incident status (`in_progress`, `resolved`, `closed`) with lifecycle validation
 - `GET /api/tickets` – List generated tickets
-- `POST /api/rag/query` – Query safety SOPs directly via ChromaDB
+- `GET /api/rag/documents` – List indexed safety SOP documents
+- `POST /api/rag/documents` – Upload a new safety SOP document and re-index ChromaDB
+- `POST /api/rag/query` – Query safety SOPs directly via ChromaDB hybrid search
 - `POST /api/rag/reindex` – Force re-ingestion of `data/safety_docs/`

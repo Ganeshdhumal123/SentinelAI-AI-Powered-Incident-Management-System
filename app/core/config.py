@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     app_name: str = "SentinelAI"
     app_env: str = "development"
     debug: bool = True
+    log_level: str = "INFO"
     host: str = "0.0.0.0"
     port: int = 8000
 
@@ -18,10 +19,11 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     gemini_embedding_model: str = "models/text-embedding-004"
 
-    # MongoDB
+    # MongoDB & Local Persistence Fallback
     mongodb_uri: str = "mongodb://localhost:27017"
     mongodb_db_name: str = "sentinelai"
     use_in_memory_db: bool = False
+    local_db_path: str = "./data/local_store.json"
 
     # ChromaDB & RAG
     chroma_persist_dir: str = "./chroma_db"

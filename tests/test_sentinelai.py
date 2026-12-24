@@ -2,22 +2,28 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.db.repository import IncidentRepository
 from app.main import create_app
+from app.models.schemas import IncidentRecord
 from app.rag.pipeline import SafetyRAGPipeline
 
 
 @pytest.fixture()
 def test_settings(tmp_path: Path) -> Settings:
+    docs_copy = tmp_path / "safety_docs"
+    src_docs = Path(__file__).resolve().parent.parent / "data" / "safety_docs"
+    shutil.copytree(src_docs, docs_copy)
     return Settings(
         use_in_memory_db=True,
         google_api_key="",
         chroma_persist_dir=str(tmp_path / "chroma_db"),
-        safety_docs_dir=str(Path(__file__).resolve().parent.parent / "data" / "safety_docs"),
+        safety_docs_dir=str(docs_copy),
         rag_top_k=3,
     )
 
@@ -71,7 +77,6 @@ def test_low_severity_incident_auto_creates_ticket(client: TestClient):
 
 
 def test_critical_incident_hitl_approval_flow(client: TestClient):
-    # 1. Submit critical incident -> should pause for human approval
     submit_res = client.post(
         "/api/incidents",
         json={
@@ -91,7 +96,14 @@ def test_critical_incident_hitl_approval_flow(client: TestClient):
     assert incident["analysis"]["requires_human_approval"] is True
     assert incident["ticket"] is None
 
-    # 2. Approve critical action -> resumes LangGraph and creates ticket
+    # Cannot jump directly from awaiting_approval to resolved without approval
+    bad_transition = client.patch(
+        f"/api/incidents/{inc_id}/status",
+        json={"status": "resolved", "updated_by": "SOC Lead"},
+    )
+    assert bad_transition.status_code == 400
+
+    # Approve critical action -> resumes LangGraph and creates ticket
     approve_res = client.post(
         f"/api/incidents/{inc_id}/approve",
         json={
@@ -107,7 +119,7 @@ def test_critical_incident_hitl_approval_flow(client: TestClient):
     assert approved["ticket"] is not None
     assert approved["ticket"]["priority"].startswith("P1")
 
-    # 3. Update status to resolved
+    # Update status to resolved
     status_res = client.patch(
         f"/api/incidents/{inc_id}/status",
         json={"status": "resolved", "updated_by": "SOC Lead", "notes": "Contained and restored."},
@@ -146,12 +158,90 @@ def test_critical_incident_rejection_flow(client: TestClient):
     assert rejected["ticket"] is None
 
 
-def test_rag_query_endpoint(client: TestClient):
+def test_rag_query_and_dynamic_sop_upload(client: TestClient):
+    docs_res = client.get("/api/rag/documents")
+    assert docs_res.status_code == 200
+    assert len(docs_res.json()) == 5
+
+    upload_res = client.post(
+        "/api/rag/documents",
+        json={
+            "filename": "drone_battery_sop.md",
+            "title": "SOP-006: Lithium Battery Thermal Runaway Procedure",
+            "content": "## Immediate Steps\n1. Submerge overheating lithium battery pack in sand bucket.\n2. Evacuate smoke zone.",
+        },
+    )
+    assert upload_res.status_code == 201
+    assert upload_res.json()["filename"] == "drone_battery_sop.md"
+
     res = client.post(
         "/api/rag/query",
-        json={"query": "What should we do during a production database outage?", "top_k": 3},
+        json={"query": "lithium battery thermal runaway sand bucket", "top_k": 3},
     )
     assert res.status_code == 200
     data = res.json()
     assert len(data["procedures"]) >= 1
-    assert data["synthesized_guidance"]
+    assert any(p["source"] == "drone_battery_sop.md" for p in data["procedures"])
+
+
+def test_analytics_and_search_filters(client: TestClient):
+    client.post(
+        "/api/incidents",
+        json={
+            "title": "Minor phishing email in marketing",
+            "description": "Phishing email reported by marketing team member with no click.",
+            "reporter": "Sam Lee",
+            "location": "Remote",
+        },
+    )
+    client.post(
+        "/api/incidents",
+        json={
+            "title": "Production outage on payment gateway",
+            "description": "Critical complete outage affecting all checkout transactions.",
+            "reporter": "SRE OnCall",
+            "location": "EU-West",
+        },
+    )
+
+    analytics_res = client.get("/api/analytics")
+    assert analytics_res.status_code == 200
+    stats = analytics_res.json()
+    assert stats["total_incidents"] == 2
+    assert stats["awaiting_approval"] == 1
+    assert stats["tickets_created"] == 1
+    assert stats["sop_documents"] == 5
+
+    search_res = client.get("/api/incidents", params={"q": "payment gateway"})
+    assert search_res.status_code == 200
+    assert len(search_res.json()) == 1
+    assert "payment gateway" in search_res.json()[0]["title"].lower()
+
+
+async def test_local_json_persistence_across_restarts(tmp_path: Path):
+    store_file = tmp_path / "local_store.json"
+    settings = Settings(
+        use_in_memory_db=False,
+        mongodb_uri="mongodb://127.0.0.1:29999",
+        local_db_path=str(store_file),
+    )
+
+    repo1 = IncidentRepository(settings)
+    await repo1.connect()
+    assert repo1.backend_name == "local-json"
+    await repo1.create_incident(
+        IncidentRecord(
+            incident_id="INC-PERSIST1",
+            title="Test Persistence",
+            description="Verifying local JSON fallback persists across restarts.",
+            reporter="Tester",
+        )
+    )
+    await repo1.close()
+
+    repo2 = IncidentRepository(settings)
+    await repo2.connect()
+    loaded = await repo2.get_incident("INC-PERSIST1")
+    assert loaded is not None
+    assert loaded.title == "Test Persistence"
+    await repo2.close()

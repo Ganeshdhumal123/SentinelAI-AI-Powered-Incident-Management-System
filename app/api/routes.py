@@ -6,13 +6,17 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.models.schemas import (
+    AnalyticsSummary,
     ApprovalActionRequest,
+    IncidentCategory,
     IncidentCreate,
     IncidentRecord,
     IncidentStatus,
     IncidentStatusUpdate,
     RAGQueryRequest,
     RAGQueryResponse,
+    SOPDocumentCreate,
+    SOPDocumentSummary,
     TicketRecord,
 )
 from app.services.incident_service import IncidentService
@@ -36,6 +40,14 @@ async def health_check(request: Request) -> dict:
     }
 
 
+@router.get("/analytics", response_model=AnalyticsSummary)
+async def get_analytics(
+    service: IncidentService = Depends(get_service),
+) -> AnalyticsSummary:
+    """Return aggregated incident, ticket, and SOP metrics."""
+    return await service.get_analytics()
+
+
 @router.post(
     "/incidents",
     response_model=IncidentRecord,
@@ -53,12 +65,18 @@ async def submit_incident(
 async def list_incidents(
     incident_status: Optional[IncidentStatus] = Query(default=None, alias="status"),
     severity: Optional[str] = Query(default=None),
+    category: Optional[IncidentCategory] = Query(default=None),
+    q: Optional[str] = Query(default=None, description="Search incident ID, title, description, or reporter"),
     limit: int = Query(default=50, ge=1, le=200),
     service: IncidentService = Depends(get_service),
 ) -> list[IncidentRecord]:
-    """List incidents with optional status and severity filters."""
+    """List incidents with optional status, severity, category, and keyword filters."""
     return await service.repo.list_incidents(
-        status=incident_status, severity=severity, limit=limit
+        status=incident_status,
+        severity=severity,
+        category=category,
+        search=q,
+        limit=limit,
     )
 
 
@@ -98,7 +116,11 @@ async def update_incident_status(
     service: IncidentService = Depends(get_service),
 ) -> IncidentRecord:
     """Update an incident's operational status."""
-    record = await service.update_status(incident_id, payload)
+    try:
+        record = await service.update_status(incident_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     if record is None:
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found.")
     return record
@@ -111,6 +133,27 @@ async def list_tickets(
 ) -> list[TicketRecord]:
     """List automated incident tickets."""
     return await service.repo.list_tickets(limit=limit)
+
+
+@router.get("/rag/documents", response_model=list[SOPDocumentSummary])
+async def list_safety_documents(
+    service: IncidentService = Depends(get_service),
+) -> list[SOPDocumentSummary]:
+    """List all safety SOP documents indexed in ChromaDB."""
+    return await service.list_sops()
+
+
+@router.post(
+    "/rag/documents",
+    response_model=SOPDocumentSummary,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_safety_document(
+    payload: SOPDocumentCreate,
+    service: IncidentService = Depends(get_service),
+) -> SOPDocumentSummary:
+    """Add a new safety SOP document and re-index ChromaDB."""
+    return await service.add_sop(payload)
 
 
 @router.post("/rag/query", response_model=RAGQueryResponse)
@@ -127,5 +170,5 @@ async def reindex_safety_docs(
     service: IncidentService = Depends(get_service),
 ) -> dict:
     """Re-ingest safety SOP documents into ChromaDB."""
-    count = service.rag.ingest_documents(force_reindex=True)
+    count = await service.reindex_sops()
     return {"status": "reindexed", "chunks_indexed": count}

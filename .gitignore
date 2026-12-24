@@ -20,6 +20,7 @@ htmlcov/
 
 # Vector DB & Local Data
 chroma_db/
+data/local_store.json
 *.sqlite3
 
 # IDE

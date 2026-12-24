@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
 from app.agent.incident_agent import IncidentAgent
+from app.core.logging import get_logger
 from app.db.repository import IncidentRepository
 from app.models.schemas import (
     AIAnalysisResult,
+    AnalyticsSummary,
     ApprovalActionRequest,
     ApprovalDecision,
     ApprovalState,
@@ -19,10 +22,31 @@ from app.models.schemas import (
     IncidentStatus,
     IncidentStatusUpdate,
     RAGQueryResponse,
+    SOPDocumentCreate,
+    SOPDocumentSummary,
     SeverityLevel,
     TicketRecord,
 )
 from app.rag.pipeline import SafetyRAGPipeline
+
+_VALID_STATUS_TRANSITIONS: dict[IncidentStatus, set[IncidentStatus]] = {
+    IncidentStatus.TICKET_CREATED: {
+        IncidentStatus.IN_PROGRESS,
+        IncidentStatus.RESOLVED,
+        IncidentStatus.CLOSED,
+    },
+    IncidentStatus.IN_PROGRESS: {
+        IncidentStatus.RESOLVED,
+        IncidentStatus.CLOSED,
+    },
+    IncidentStatus.RESOLVED: {
+        IncidentStatus.IN_PROGRESS,
+        IncidentStatus.CLOSED,
+    },
+    IncidentStatus.CLOSED: {
+        IncidentStatus.IN_PROGRESS,
+    },
+}
 
 
 class IncidentService:
@@ -37,6 +61,7 @@ class IncidentService:
         self.repo = repository
         self.rag = rag_pipeline
         self.agent = agent
+        self.logger = get_logger(__name__, repository.settings.log_level)
 
     async def submit_incident(self, payload: IncidentCreate) -> IncidentRecord:
         incident_id = f"INC-{uuid.uuid4().hex[:8].upper()}"
@@ -59,14 +84,16 @@ class IncidentService:
         )
         await self.repo.create_incident(record)
 
-        agent_result = self.agent.run_initial_analysis(
+        # Offload blocking LangGraph + ChromaDB + LLM execution from asyncio loop
+        agent_result = await asyncio.to_thread(
+            self.agent.run_initial_analysis,
             {
                 "incident_id": incident_id,
                 "title": payload.title,
                 "description": payload.description,
                 "location": record.location,
                 "affected_system": payload.affected_system,
-            }
+            },
         )
 
         analysis = AIAnalysisResult.model_validate(agent_result["analysis"])
@@ -109,6 +136,12 @@ class IncidentService:
                 )
             )
 
+        self.logger.info(
+            "Processed incident %s -> status=%s severity=%s",
+            incident_id,
+            record.status.value,
+            analysis.severity.value,
+        )
         return await self.repo.save_incident(record)
 
     async def process_approval(
@@ -127,15 +160,18 @@ class IncidentService:
 
         ticket_data: Optional[dict] = None
         try:
-            resumed = self.agent.resume_after_approval(
+            resumed = await asyncio.to_thread(
+                self.agent.resume_after_approval,
                 incident_id=incident_id,
                 decision=payload.decision,
                 reviewer=payload.reviewer,
                 comment=payload.comment,
             )
             ticket_data = resumed.get("ticket")
-        except Exception:
-            # Resilient fallback if LangGraph in-memory checkpoint was cleared on restart
+        except Exception as exc:
+            self.logger.warning(
+                "LangGraph resume fallback triggered for %s (%s)", incident_id, exc
+            )
             if payload.decision == ApprovalDecision.APPROVED and record.analysis:
                 priority_map = {
                     SeverityLevel.CRITICAL: "P1 - Critical",
@@ -196,13 +232,19 @@ class IncidentService:
         if record is None:
             return None
 
+        allowed = _VALID_STATUS_TRANSITIONS.get(record.status, set())
+        if payload.status != record.status and payload.status not in allowed:
+            raise ValueError(
+                f"Invalid status transition from '{record.status.value}' to '{payload.status.value}'."
+            )
+
         old_status = record.status.value
         record.status = payload.status
-        if record.ticket and payload.status in {
-            IncidentStatus.RESOLVED,
-            IncidentStatus.CLOSED,
-        }:
-            record.ticket.status = payload.status.value
+        if record.ticket:
+            if payload.status in {IncidentStatus.RESOLVED, IncidentStatus.CLOSED}:
+                record.ticket.status = payload.status.value
+            elif payload.status == IncidentStatus.IN_PROGRESS:
+                record.ticket.status = "in_progress"
             await self.repo.create_ticket(record.ticket)
 
         record.audit_log.append(
@@ -216,10 +258,27 @@ class IncidentService:
         return await self.repo.save_incident(record)
 
     async def query_rag(self, query: str, top_k: int = 4) -> RAGQueryResponse:
-        procedures = self.rag.retrieve(query, top_k=top_k)
-        guidance = self.rag.synthesize_guidance(query, procedures)
+        procedures = await asyncio.to_thread(self.rag.retrieve, query, top_k)
+        guidance = await asyncio.to_thread(
+            self.rag.synthesize_guidance, query, procedures
+        )
         return RAGQueryResponse(
             query=query,
             procedures=procedures,
             synthesized_guidance=guidance,
         )
+
+    async def list_sops(self) -> list[SOPDocumentSummary]:
+        return await asyncio.to_thread(self.rag.list_documents)
+
+    async def add_sop(self, payload: SOPDocumentCreate) -> SOPDocumentSummary:
+        return await asyncio.to_thread(
+            self.rag.add_document, payload.filename, payload.title, payload.content
+        )
+
+    async def reindex_sops(self) -> int:
+        return await asyncio.to_thread(self.rag.ingest_documents, True)
+
+    async def get_analytics(self) -> AnalyticsSummary:
+        sops = await self.list_sops()
+        return await self.repo.get_analytics(sop_documents=len(sops))

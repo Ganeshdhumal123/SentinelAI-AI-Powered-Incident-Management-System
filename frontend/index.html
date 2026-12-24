@@ -7,6 +7,9 @@
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased selection:bg-indigo-500/30">
+  <!-- Toast Banner -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border text-xs font-medium shadow-2xl transition-all"></div>
+
   <!-- Top Navigation -->
   <header class="border-b border-slate-800/80 bg-slate-900/90 backdrop-blur-md sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
@@ -84,7 +87,7 @@
             </button>
             <button onclick="switchTab('rag')"
               class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-medium transition">
-              Search Safety SOPs
+              Search &amp; Upload SOPs
             </button>
             <a href="/docs" target="_blank"
               class="px-5 py-2.5 rounded-xl bg-slate-950/70 hover:bg-slate-900 border border-slate-800 text-slate-300 text-sm font-medium transition">
@@ -99,7 +102,7 @@
         <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-5">
           <div class="text-xs text-slate-400">Total Incidents</div>
           <div id="stat-total" class="text-2xl font-bold text-white mt-1">0</div>
-          <div class="text-[11px] text-slate-500 mt-1">Tracked in repository</div>
+          <div id="stat-confidence" class="text-[11px] text-slate-500 mt-1">Avg AI confidence: --</div>
         </div>
         <div class="bg-slate-900/80 border border-amber-500/30 rounded-xl p-5">
           <div class="text-xs text-amber-300">Awaiting Human Approval</div>
@@ -109,11 +112,11 @@
         <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-5">
           <div class="text-xs text-emerald-300">Tickets Created</div>
           <div id="stat-tickets" class="text-2xl font-bold text-emerald-400 mt-1">0</div>
-          <div class="text-[11px] text-slate-500 mt-1">Automated &amp; approved</div>
+          <div id="stat-resolved" class="text-[11px] text-slate-500 mt-1">0 resolved / closed</div>
         </div>
         <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-5">
           <div class="text-xs text-indigo-300">Safety SOP Playbooks</div>
-          <div class="text-2xl font-bold text-indigo-400 mt-1">5</div>
+          <div id="stat-sops" class="text-2xl font-bold text-indigo-400 mt-1">0</div>
           <div class="text-[11px] text-slate-500 mt-1">Indexed in ChromaDB</div>
         </div>
       </div>
@@ -133,7 +136,7 @@
           <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-2">
             <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center text-xs font-bold">02</div>
             <h3 class="text-sm font-semibold text-white">RAG SOP Retrieval</h3>
-            <p class="text-xs text-slate-400 leading-relaxed">LangChain &amp; ChromaDB retrieve relevant response procedures from cybersecurity, hazmat, fire, and SRE playbooks.</p>
+            <p class="text-xs text-slate-400 leading-relaxed">LangChain &amp; ChromaDB retrieve relevant response procedures using hybrid semantic + keyword ranking.</p>
           </div>
           <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-2">
             <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center text-xs font-bold">03</div>
@@ -143,7 +146,7 @@
           <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-2">
             <div class="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 flex items-center justify-center text-xs font-bold">04</div>
             <h3 class="text-sm font-semibold text-white">Ticketing &amp; Audit</h3>
-            <p class="text-xs text-slate-400 leading-relaxed">Generates prioritized tickets, assigns teams, and tracks status transitions in MongoDB with an audit log.</p>
+            <p class="text-xs text-slate-400 leading-relaxed">Generates prioritized tickets, assigns teams, and tracks status transitions with an immutable audit log.</p>
           </div>
         </div>
       </div>
@@ -211,13 +214,13 @@
           <form id="incident-form" class="space-y-4">
             <div>
               <label class="block text-xs text-slate-400 mb-1">Incident Title</label>
-              <input id="title" required placeholder="e.g., Ransomware alert on prod-db-01"
+              <input id="title" required minlength="3" placeholder="e.g., Ransomware alert on prod-db-01"
                 class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs text-slate-400 mb-1">Reporter</label>
-                <input id="reporter" required placeholder="e.g., Alice Chen"
+                <input id="reporter" required minlength="2" placeholder="e.g., Alice Chen"
                   class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
               </div>
               <div>
@@ -232,12 +235,12 @@
                 class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
             </div>
             <div>
-              <label class="block text-xs text-slate-400 mb-1">Description</label>
-              <textarea id="description" rows="4" required placeholder="Describe symptoms, impact, and observed anomalies..."
+              <label class="block text-xs text-slate-400 mb-1">Description (min 10 chars)</label>
+              <textarea id="description" rows="4" required minlength="10" placeholder="Describe symptoms, impact, and observed anomalies..."
                 class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"></textarea>
             </div>
-            <button type="submit"
-              class="w-full bg-indigo-600 hover:bg-indigo-500 transition text-white font-semibold text-sm py-2.5 rounded-lg shadow-md shadow-indigo-600/20">
+            <button id="submit-btn" type="submit"
+              class="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 transition text-white font-semibold text-sm py-2.5 rounded-lg shadow-md shadow-indigo-600/20">
               Analyze &amp; Submit Incident
             </button>
           </form>
@@ -247,13 +250,25 @@
       <div class="lg:col-span-7 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-base font-semibold">Live Incident Queue</h2>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="search-input" oninput="loadIncidents()" placeholder="Search ID, title, reporter..."
+              class="text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200 w-44 focus:outline-none focus:border-indigo-500" />
+            <select id="severity-filter" onchange="loadIncidents()"
+              class="text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-300">
+              <option value="">All Severities</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
             <select id="status-filter" onchange="loadIncidents()"
               class="text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-300">
               <option value="">All Statuses</option>
               <option value="awaiting_approval">Awaiting Approval</option>
               <option value="ticket_created">Ticket Created</option>
+              <option value="in_progress">In Progress</option>
               <option value="resolved">Resolved</option>
+              <option value="closed">Closed</option>
               <option value="rejected">Rejected</option>
             </select>
             <button id="refresh-btn" type="button" onclick="refreshQueue()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 transition">
@@ -266,19 +281,55 @@
     </section>
 
     <!-- ==================== TAB 3: SAFETY SOP RAG ==================== -->
-    <section id="tab-rag" class="hidden max-w-4xl mx-auto space-y-6">
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg">
-        <h2 class="text-lg font-semibold mb-1">Safety Procedures Knowledge Base (ChromaDB RAG)</h2>
-        <p class="text-xs text-slate-400 mb-4">Query indexed Standard Operating Procedures across cybersecurity, fire safety, hazmat, infrastructure, and compliance.</p>
-        <form id="rag-form" class="flex gap-2 mb-5">
-          <input id="rag-query" required placeholder="Ask a safety or response question (e.g., What PPE is needed for a chemical spill?)"
-            class="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
-          <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 rounded-xl text-sm font-semibold text-white">
-            Search SOPs
-          </button>
-        </form>
-        <div id="rag-results" class="text-xs text-slate-300 space-y-3">
-          <p class="text-slate-500">Enter a query above to retrieve matching SOP sections from ChromaDB.</p>
+    <section id="tab-rag" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div class="lg:col-span-7 space-y-6">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg">
+          <h2 class="text-lg font-semibold mb-1">Safety Procedures Knowledge Base (ChromaDB RAG)</h2>
+          <p class="text-xs text-slate-400 mb-4">Query indexed Standard Operating Procedures using hybrid semantic + keyword ranking.</p>
+          <form id="rag-form" class="flex gap-2 mb-5">
+            <input id="rag-query" required minlength="3" placeholder="Ask a safety or response question (e.g., What PPE is needed for a chemical spill?)"
+              class="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+            <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 rounded-xl text-sm font-semibold text-white">
+              Search SOPs
+            </button>
+          </form>
+          <div id="rag-results" class="text-xs text-slate-300 space-y-3">
+            <p class="text-slate-500">Enter a query above to retrieve matching SOP sections from ChromaDB.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 space-y-6">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">Indexed SOP Playbooks</h3>
+            <button onclick="loadSOPs()" class="text-[11px] px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700">Reload</button>
+          </div>
+          <div id="sop-list" class="space-y-2 text-xs"></div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg">
+          <h3 class="text-sm font-semibold mb-3">Add New Safety SOP</h3>
+          <form id="sop-upload-form" class="space-y-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Filename (e.g., cloud_iam_sop.md)</label>
+              <input id="sop-filename" required minlength="3" placeholder="cloud_iam_sop.md"
+                class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs focus:outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">SOP Title</label>
+              <input id="sop-title" required minlength="3" placeholder="SOP-006: Cloud IAM Compromise Response"
+                class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs focus:outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Procedure Content (Markdown)</label>
+              <textarea id="sop-content" rows="4" required minlength="20" placeholder="## Immediate Response Steps&#10;1. Revoke IAM keys..."
+                class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"></textarea>
+            </div>
+            <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold py-2 rounded-lg transition">
+              Save &amp; Index SOP into ChromaDB
+            </button>
+          </form>
         </div>
       </div>
     </section>
@@ -334,6 +385,37 @@
   <script>
     let activeTab = "home";
 
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showToast(message, isError = false) {
+      const el = document.getElementById("toast");
+      el.textContent = message;
+      el.className = isError
+        ? "fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border text-xs font-medium shadow-2xl bg-rose-950/95 border-rose-500/60 text-rose-200"
+        : "fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border text-xs font-medium shadow-2xl bg-emerald-950/95 border-emerald-500/60 text-emerald-200";
+      setTimeout(() => { el.classList.add("hidden"); }, 3500);
+    }
+
+    async function apiFetch(url, options = {}) {
+      const res = await fetch(url, { cache: "no-store", ...options });
+      if (!res.ok) {
+        let detail = `Request failed (${res.status})`;
+        try {
+          const err = await res.json();
+          detail = err.detail ? (typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail)) : detail;
+        } catch {}
+        throw new Error(detail);
+      }
+      return res.json();
+    }
+
     function switchTab(tab) {
       activeTab = tab;
       ["home", "command", "rag"].forEach((t) => {
@@ -345,9 +427,9 @@
             : "nav-btn px-4 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition";
         }
       });
-      if (tab === "home" || tab === "command") {
-        loadIncidents();
-      }
+      if (tab === "home") loadAnalytics();
+      if (tab === "command") { loadIncidents(); loadAnalytics(); }
+      if (tab === "rag") loadSOPs();
     }
 
     function fillSample(type) {
@@ -393,10 +475,22 @@
     };
 
     async function loadHealth() {
-      const res = await fetch("/api/health", { cache: "no-store" });
-      const data = await res.json();
+      const data = await apiFetch("/api/health");
       document.getElementById("health-badge").innerHTML =
-        `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>DB: ${data.database_backend} &bull; LLM: ${data.llm_mode}</span>`;
+        `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>DB: ${escapeHtml(data.database_backend)} &bull; LLM: ${escapeHtml(data.llm_mode)}</span>`;
+    }
+
+    async function loadAnalytics() {
+      try {
+        const stats = await apiFetch("/api/analytics");
+        document.getElementById("stat-total").textContent = stats.total_incidents;
+        document.getElementById("stat-approval").textContent = stats.awaiting_approval;
+        document.getElementById("stat-tickets").textContent = stats.tickets_created;
+        document.getElementById("stat-sops").textContent = stats.sop_documents;
+        document.getElementById("stat-resolved").textContent = `${stats.resolved_or_closed} resolved / closed`;
+        document.getElementById("stat-confidence").textContent =
+          stats.avg_ai_confidence > 0 ? `Avg AI confidence: ${Math.round(stats.avg_ai_confidence * 100)}%` : "Avg AI confidence: --";
+      } catch {}
     }
 
     async function refreshQueue() {
@@ -406,7 +500,7 @@
         btn.textContent = "Refreshing...";
       }
       try {
-        await Promise.all([loadHealth(), loadIncidents()]);
+        await Promise.all([loadHealth(), loadIncidents(), loadAnalytics()]);
         if (btn) {
           btn.textContent = "Refreshed ✓";
           setTimeout(() => {
@@ -415,6 +509,7 @@
           }, 1000);
         }
       } catch (err) {
+        showToast(err.message, true);
         if (btn) {
           btn.textContent = "Refresh";
           btn.disabled = false;
@@ -423,21 +518,20 @@
     }
 
     async function loadIncidents() {
-      const filter = document.getElementById("status-filter")?.value || "";
-      const url = filter ? `/api/incidents?status=${encodeURIComponent(filter)}` : "/api/incidents";
-      const res = await fetch(url, { cache: "no-store" });
-      const incidents = await res.json();
+      const params = new URLSearchParams();
+      const statusVal = document.getElementById("status-filter")?.value || "";
+      const sevVal = document.getElementById("severity-filter")?.value || "";
+      const qVal = document.getElementById("search-input")?.value?.trim() || "";
+      if (statusVal) params.set("status", statusVal);
+      if (sevVal) params.set("severity", sevVal);
+      if (qVal) params.set("q", qVal);
 
-      // Update Home KPI stats from unfiltered list when no filter is active
-      if (!filter) {
-        document.getElementById("stat-total").textContent = incidents.length;
-        document.getElementById("stat-approval").textContent = incidents.filter(i => i.status === "awaiting_approval").length;
-        document.getElementById("stat-tickets").textContent = incidents.filter(i => i.ticket !== null).length;
-      }
+      const url = params.toString() ? `/api/incidents?${params.toString()}` : "/api/incidents";
+      const incidents = await apiFetch(url);
 
       const container = document.getElementById("incidents-list");
       if (!incidents.length) {
-        container.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-500">No incidents found. Submit one on the left or try a 1-click sample.</div>`;
+        container.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-500">No incidents match the current filters. Submit one on the left or try a 1-click sample.</div>`;
         return;
       }
 
@@ -445,78 +539,132 @@
         const a = inc.analysis || {};
         const sev = a.severity || "unknown";
         const awaiting = inc.status === "awaiting_approval";
+        const confPct = typeof a.confidence === "number" ? `${Math.round(a.confidence * 100)}%` : "N/A";
+        const audit = inc.audit_log || [];
+        const actions = a.recommended_actions || [];
+
         return `
           <div class="bg-slate-900 border ${awaiting ? 'border-amber-500/60' : 'border-slate-800'} rounded-2xl p-5 space-y-3 shadow">
             <div class="flex items-start justify-between gap-3">
               <div>
-                <div class="flex items-center gap-2 text-xs text-slate-400">
-                  <span class="font-mono text-indigo-400">${inc.incident_id}</span>
+                <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <span class="font-mono text-indigo-400">${escapeHtml(inc.incident_id)}</span>
                   <span>&bull;</span>
-                  <span>${inc.reporter}</span>
+                  <span>${escapeHtml(inc.reporter)}</span>
                   <span>&bull;</span>
-                  <span>${inc.location}</span>
+                  <span>${escapeHtml(inc.location)}</span>
+                  ${a.category ? `<span>&bull;</span><span class="uppercase text-[10px] text-slate-300">${escapeHtml(a.category)} (${confPct})</span>` : ""}
                 </div>
-                <h3 class="font-semibold text-sm mt-1 text-white">${inc.title}</h3>
+                <h3 class="font-semibold text-sm mt-1 text-white">${escapeHtml(inc.title)}</h3>
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                <span class="text-[11px] px-2.5 py-0.5 rounded-full border ${severityBadge(sev)} uppercase font-medium">${sev}</span>
-                <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700">${inc.status}</span>
+                <span class="text-[11px] px-2.5 py-0.5 rounded-full border ${severityBadge(sev)} uppercase font-medium">${escapeHtml(sev)}</span>
+                <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700">${escapeHtml(inc.status)}</span>
               </div>
             </div>
-            <p class="text-xs text-slate-300 leading-relaxed">${a.summary || inc.description}</p>
+            <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(a.summary || inc.description)}</p>
             ${a.retrieved_procedures && a.retrieved_procedures.length ? `
               <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
                 <div class="text-[11px] font-semibold text-indigo-300 mb-1">Retrieved Safety SOPs (${a.retrieved_procedures.length})</div>
                 <ul class="text-xs text-slate-400 list-disc pl-4 space-y-1">
-                  ${a.retrieved_procedures.slice(0, 2).map(p => `<li><span class="text-slate-200">${p.source}</span>: ${p.title}</li>`).join("")}
+                  ${a.retrieved_procedures.slice(0, 2).map(p => `<li><span class="text-slate-200">${escapeHtml(p.source)}</span>: ${escapeHtml(p.title)} <span class="text-slate-500">(${Math.round((p.relevance_score || 0) * 100)}%)</span></li>`).join("")}
                 </ul>
               </div>
             ` : ""}
             ${awaiting ? `
               <div class="bg-amber-950/40 border border-amber-500/40 rounded-xl p-3.5 space-y-2">
                 <div class="text-xs font-semibold text-amber-300">Human Approval Required</div>
-                <p class="text-xs text-amber-100">${inc.approval?.proposed_action || "Critical action requires authorization."}</p>
+                <p class="text-xs text-amber-100">${escapeHtml(inc.approval?.proposed_action || "Critical action requires authorization.")}</p>
                 <div class="flex gap-2 pt-1">
-                  <button onclick="decide('${inc.incident_id}', 'approved')" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-semibold text-white">Approve &amp; Create Ticket</button>
-                  <button onclick="decide('${inc.incident_id}', 'rejected')" class="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-xs font-semibold text-white">Reject Action</button>
+                  <button onclick="decide('${escapeHtml(inc.incident_id)}', 'approved')" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-semibold text-white">Approve &amp; Create Ticket</button>
+                  <button onclick="decide('${escapeHtml(inc.incident_id)}', 'rejected')" class="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-xs font-semibold text-white">Reject Action</button>
                 </div>
               </div>
             ` : ""}
             ${inc.ticket ? `
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5">
-                <span>Ticket: <strong class="font-mono text-emerald-400">${inc.ticket.ticket_id}</strong> &bull; ${inc.ticket.priority} &bull; <span class="text-slate-300">${inc.ticket.assigned_team}</span></span>
-                ${inc.status !== "resolved" && inc.status !== "closed" ? `
-                  <button onclick="resolveIncident('${inc.incident_id}')" class="text-[11px] px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
-                    Mark Resolved
-                  </button>
-                ` : `<span class="text-emerald-400 font-medium">Resolved</span>`}
+                <span>Ticket: <strong class="font-mono text-emerald-400">${escapeHtml(inc.ticket.ticket_id)}</strong> &bull; ${escapeHtml(inc.ticket.priority)} &bull; <span class="text-slate-300">${escapeHtml(inc.ticket.assigned_team)}</span></span>
+                <div class="flex items-center gap-2">
+                  ${inc.status === "ticket_created" ? `<button onclick="changeStatus('${escapeHtml(inc.incident_id)}', 'in_progress')" class="text-[11px] px-2.5 py-1 rounded-md bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30">Start Work</button>` : ""}
+                  ${inc.status === "ticket_created" || inc.status === "in_progress" ? `<button onclick="changeStatus('${escapeHtml(inc.incident_id)}', 'resolved')" class="text-[11px] px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30">Mark Resolved</button>` : ""}
+                  ${inc.status === "resolved" ? `<button onclick="changeStatus('${escapeHtml(inc.incident_id)}', 'closed')" class="text-[11px] px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">Close</button>` : ""}
+                </div>
               </div>
             ` : ""}
+            <details class="text-xs text-slate-400">
+              <summary class="cursor-pointer hover:text-slate-200 select-none">AI Reasoning, Actions &amp; Audit Trail (${audit.length})</summary>
+              <div class="mt-2 p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+                ${a.reasoning ? `<div><span class="text-slate-300 font-medium">Reasoning:</span> ${escapeHtml(a.reasoning)}</div>` : ""}
+                ${actions.length ? `
+                  <div>
+                    <div class="text-slate-300 font-medium mb-1">Recommended Actions:</div>
+                    <ol class="list-decimal pl-4 space-y-0.5">${actions.map(act => `<li>${escapeHtml(act)}</li>`).join("")}</ol>
+                  </div>
+                ` : ""}
+                <div>
+                  <div class="text-slate-300 font-medium mb-1">Audit Log:</div>
+                  <ul class="space-y-1">
+                    ${audit.map(entry => `<li class="text-[11px]"><span class="text-indigo-300">${escapeHtml(entry.action)}</span> by <span class="text-slate-200">${escapeHtml(entry.actor)}</span> &mdash; ${escapeHtml(entry.details)}</li>`).join("")}
+                  </ul>
+                </div>
+              </div>
+            </details>
           </div>
         `;
       }).join("");
     }
 
     async function decide(incidentId, decision) {
-      await fetch(`/api/incidents/${incidentId}/approve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, reviewer: "Incident Commander", comment: `Dashboard ${decision}` })
-      });
-      await loadIncidents();
+      try {
+        await apiFetch(`/api/incidents/${encodeURIComponent(incidentId)}/approve`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision, reviewer: "Incident Commander", comment: `Dashboard ${decision}` })
+        });
+        showToast(`Incident ${incidentId} ${decision}.`);
+        await Promise.all([loadIncidents(), loadAnalytics()]);
+      } catch (err) {
+        showToast(err.message, true);
+      }
     }
 
-    async function resolveIncident(incidentId) {
-      await fetch(`/api/incidents/${incidentId}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "resolved", updated_by: "Operations Lead", notes: "Resolved via Command Center" })
-      });
-      await loadIncidents();
+    async function changeStatus(incidentId, newStatus) {
+      try {
+        await apiFetch(`/api/incidents/${encodeURIComponent(incidentId)}/status`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: newStatus, updated_by: "Operations Lead", notes: `Updated to ${newStatus} via Command Center` })
+        });
+        showToast(`Incident ${incidentId} updated to ${newStatus}.`);
+        await Promise.all([loadIncidents(), loadAnalytics()]);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function loadSOPs() {
+      try {
+        const docs = await apiFetch("/api/rag/documents");
+        const container = document.getElementById("sop-list");
+        container.innerHTML = docs.map(d => `
+          <div class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div class="font-medium text-slate-200">${escapeHtml(d.title)}</div>
+              <div class="text-[11px] font-mono text-indigo-400">${escapeHtml(d.filename)}</div>
+            </div>
+            <span class="text-[11px] text-slate-500">${Math.max(1, Math.round(d.size_bytes / 1024))} KB</span>
+          </div>
+        `).join("");
+      } catch (err) {
+        showToast(err.message, true);
+      }
     }
 
     document.getElementById("incident-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const btn = document.getElementById("submit-btn");
+      btn.disabled = true;
+      btn.textContent = "Analyzing...";
       const payload = {
         title: document.getElementById("title").value,
         reporter: document.getElementById("reporter").value,
@@ -524,40 +672,72 @@
         affected_system: document.getElementById("affected_system").value || null,
         description: document.getElementById("description").value,
       };
-      await fetch("/api/incidents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      e.target.reset();
-      await loadIncidents();
+      try {
+        const created = await apiFetch("/api/incidents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        e.target.reset();
+        showToast(`Submitted ${created.incident_id} (${created.status}).`);
+        await Promise.all([loadIncidents(), loadAnalytics()]);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Analyze & Submit Incident";
+      }
     });
 
     document.getElementById("rag-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const query = document.getElementById("rag-query").value;
-      const res = await fetch("/api/rag/query", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, top_k: 4 }),
-      });
-      const data = await res.json();
-      document.getElementById("rag-results").innerHTML = `
-        <div class="p-4 bg-slate-950 border border-indigo-500/30 rounded-xl text-slate-200 whitespace-pre-line">${data.synthesized_guidance}</div>
-        ${data.procedures.map(p => `
-          <div class="p-4 bg-slate-950/70 border border-slate-800 rounded-xl">
-            <div class="flex items-center justify-between mb-1">
-              <span class="font-semibold text-indigo-300">${p.source} &mdash; ${p.title}</span>
-              <span class="text-[11px] text-slate-400">Score: ${p.relevance_score}</span>
+      try {
+        const query = document.getElementById("rag-query").value;
+        const data = await apiFetch("/api/rag/query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query, top_k: 4 }),
+        });
+        document.getElementById("rag-results").innerHTML = `
+          <div class="p-4 bg-slate-950 border border-indigo-500/30 rounded-xl text-slate-200 whitespace-pre-line">${escapeHtml(data.synthesized_guidance)}</div>
+          ${data.procedures.map(p => `
+            <div class="p-4 bg-slate-950/70 border border-slate-800 rounded-xl">
+              <div class="flex items-center justify-between mb-1">
+                <span class="font-semibold text-indigo-300">${escapeHtml(p.source)} &mdash; ${escapeHtml(p.title)}</span>
+                <span class="text-[11px] text-slate-400">Score: ${escapeHtml(p.relevance_score)}</span>
+              </div>
+              <div class="text-slate-400 whitespace-pre-line">${escapeHtml(p.content)}</div>
             </div>
-            <div class="text-slate-400 whitespace-pre-line">${p.content}</div>
-          </div>
-        `).join("")}
-      `;
+          `).join("")}
+        `;
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    document.getElementById("sop-upload-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const created = await apiFetch("/api/rag/documents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filename: document.getElementById("sop-filename").value,
+            title: document.getElementById("sop-title").value,
+            content: document.getElementById("sop-content").value,
+          }),
+        });
+        e.target.reset();
+        showToast(`Indexed SOP '${created.filename}' into ChromaDB.`);
+        await Promise.all([loadSOPs(), loadAnalytics()]);
+      } catch (err) {
+        showToast(err.message, true);
+      }
     });
 
     switchTab("home");
     loadHealth();
+    loadAnalytics();
     loadIncidents();
   </script>
 </body>
