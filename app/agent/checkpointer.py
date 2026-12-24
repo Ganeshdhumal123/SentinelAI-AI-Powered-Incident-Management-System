@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pickle
 import sqlite3
+import threading
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -24,11 +25,15 @@ class PersistentSQLiteMemorySaver(MemorySaver):
         super().__init__()
         self._db_path = Path(db_path)
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
         self._init_db()
         self._load_snapshot()
 
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self._db_path, timeout=15.0, check_same_thread=False)
+
     def _init_db(self) -> None:
-        with sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS lg_snapshot (
@@ -40,7 +45,7 @@ class PersistentSQLiteMemorySaver(MemorySaver):
             conn.commit()
 
     def _load_snapshot(self) -> None:
-        with sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT snapshot_blob FROM lg_snapshot WHERE id = 1"
             ).fetchone()
@@ -56,23 +61,24 @@ class PersistentSQLiteMemorySaver(MemorySaver):
                 self.blobs.update(data.get("blobs", {}))
 
     def _save_snapshot(self) -> None:
-        payload = {
-            "storage": _to_plain_dict(self.storage),
-            "writes": _to_plain_dict(self.writes),
-            "blobs": _to_plain_dict(getattr(self, "blobs", {})),
-        }
-        snapshot_blob = pickle.dumps(payload)
-        with sqlite3.connect(self._db_path) as conn:
-            conn.execute(
-                """
-                INSERT INTO lg_snapshot (id, snapshot_blob)
-                VALUES (1, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    snapshot_blob = excluded.snapshot_blob
-                """,
-                (snapshot_blob,),
-            )
-            conn.commit()
+        with self._lock:
+            payload = {
+                "storage": _to_plain_dict(self.storage),
+                "writes": _to_plain_dict(self.writes),
+                "blobs": _to_plain_dict(getattr(self, "blobs", {})),
+            }
+            snapshot_blob = pickle.dumps(payload)
+            with self._connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO lg_snapshot (id, snapshot_blob)
+                    VALUES (1, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        snapshot_blob = excluded.snapshot_blob
+                    """,
+                    (snapshot_blob,),
+                )
+                conn.commit()
 
     def put(self, config, checkpoint, metadata, new_versions):
         result = super().put(config, checkpoint, metadata, new_versions)
