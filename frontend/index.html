@@ -21,21 +21,21 @@
         <button onclick="closeAuthModal()" class="text-slate-400 hover:text-white text-sm">&times;</button>
       </div>
       <div class="space-y-1.5">
-        <div class="text-[11px] text-slate-400">Quick 1-Click Demo Roles:</div>
+        <div class="text-[11px] text-slate-400">Select Role (pre-fills email, enter password below):</div>
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="quickLogin('commander@sentinelai.local', 'commander123')" class="text-xs px-3 py-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-left">
+          <button type="button" onclick="selectRole('commander@sentinelai.local')" class="text-xs px-3 py-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-left">
             <div class="font-semibold">Commander</div>
             <div class="text-[10px] opacity-75">Approve / Reject Critical</div>
           </button>
-          <button type="button" onclick="quickLogin('operator@sentinelai.local', 'operator123')" class="text-xs px-3 py-2 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-left">
+          <button type="button" onclick="selectRole('operator@sentinelai.local')" class="text-xs px-3 py-2 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-left">
             <div class="font-semibold">Operator</div>
             <div class="text-[10px] opacity-75">Status &amp; SOP Upload</div>
           </button>
-          <button type="button" onclick="quickLogin('reporter@sentinelai.local', 'reporter123')" class="text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-left">
+          <button type="button" onclick="selectRole('reporter@sentinelai.local')" class="text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-left">
             <div class="font-semibold">Reporter</div>
             <div class="text-[10px] opacity-75">Submit Incidents Only</div>
           </button>
-          <button type="button" onclick="quickLogin('admin@sentinelai.local', 'admin123')" class="text-xs px-3 py-2 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-left">
+          <button type="button" onclick="selectRole('admin@sentinelai.local')" class="text-xs px-3 py-2 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-left">
             <div class="font-semibold">Admin</div>
             <div class="text-[10px] opacity-75">Full Access</div>
           </button>
@@ -99,6 +99,10 @@
         <button id="auth-btn" onclick="openAuthModal()"
           class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
           Sign In
+        </button>
+        <button id="signout-btn" onclick="signOut()"
+          class="hidden text-xs px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 transition">
+          Sign Out
         </button>
         <button onclick="switchTab('command')"
           class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition shadow-md shadow-indigo-600/20">
@@ -496,17 +500,34 @@
     function updateAuthBadge() {
       const rawUser = localStorage.getItem("sentinelai_user");
       const btn = document.getElementById("auth-btn");
+      const signoutBtn = document.getElementById("signout-btn");
       if (rawUser) {
         try {
           const u = JSON.parse(rawUser);
           btn.innerHTML = `<span class="text-indigo-300 font-semibold">${escapeHtml(u.role.toUpperCase())}</span> &bull; ${escapeHtml(u.name)}`;
+          signoutBtn.classList.remove("hidden");
           return;
         } catch {}
       }
       btn.textContent = "Sign In";
+      signoutBtn.classList.add("hidden");
     }
 
-    async function quickLogin(email, password) {
+    function selectRole(email) {
+      document.getElementById("login-email").value = email;
+      const pw = document.getElementById("login-password");
+      pw.value = "";
+      pw.focus();
+    }
+
+    function signOut() {
+      localStorage.removeItem("sentinelai_token");
+      localStorage.removeItem("sentinelai_user");
+      updateAuthBadge();
+      showToast("Signed out.");
+    }
+
+    async function loginWithCredentials(email, password) {
       try {
         const data = await apiFetch("/api/auth/login", {
           method: "POST",
@@ -525,7 +546,7 @@
 
     document.getElementById("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      await quickLogin(
+      await loginWithCredentials(
         document.getElementById("login-email").value,
         document.getElementById("login-password").value
       );
